@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GSM degradation monitor</title>
+<meta name="claude:search" content="An operations dashboard with a light left sidebar for navigation for weak GSM signal alerts (signal below 30%) across Algeria, built like a survey map with hexagon heat layers. Five pages answer where, when, under what conditions, what is abnormal and what is likely next, with a brush-and-zoom timeline, calendar heatmap, segment explorer, anomaly lists and a machine-learning hotspot forecast with backtest scores. Also called a network monitoring dashboard, telecom NOC map or coverage analytics.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f9fc,#0d1c24);--panel:light-dark(#ffffff,#12262f);--ink:light-dark(#13242e,#e4eee9);--mute:light-dark(#566770,#607383);--line:light-dark(#dae4ed,#24414c);--sea:light-dark(#bfe3ee,#0f3341);--land:light-dark(#f6f9fc,#172f38);--out:light-dark(#e5f1f8,#0b1920);--brown:light-dark(#bd5109,#d9894c);--mag:light-dark(#075296,#ff4fa8);--c1:light-dark(#257de0,#338ced);--c2:light-dark(#00b894,#00a888);--c3:light-dark(#f47230,#e76624);--c4:light-dark(#dc3c3d,#eb6263);--c5:light-dark(#8a969b,#6c7c82);--good:#09804c;--warn:#fbb315}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;margin:0;font-weight:800}h2{font-size:clamp(26px,3.4vw,40px)}h3{font-size:18px;margin-bottom:6px}
+button,select,input{font:inherit;color:inherit}
+button,select,input[type=date]{min-height:40px;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 12px;font-size:15px}
+button{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+.scroll{overflow-x:auto}.mute{color:var(--mute)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#side{position:fixed;inset:0 auto 0 0;width:232px;background:var(--panel);border-right:1px solid var(--line);color:var(--ink);display:flex;flex-direction:column;z-index:30;overflow-y:auto}
+#side .brand{display:flex;justify-content:center;align-items:center;overflow:hidden;height:108px;flex:none;background:white;border-bottom:1px solid var(--line)}
+.brand img{width:534px;flex:none}
+#nav{display:flex;flex-direction:column;padding:12px 10px;gap:2px}
+#nav a{display:grid;grid-template-columns:24px minmax(0,1fr);gap:4px 12px;align-items:center;color:var(--ink);text-decoration:none;padding:10px 12px;border-radius:8px;min-height:44px;border-left:3px solid transparent}
+#nav a svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;grid-row:span 2}
+#nav a span{font-weight:600;font-size:15px;line-height:1.2}#nav a small{font-size:12px;color:#607383;grid-column:2}
+#nav a:hover{background:#f2f7fb;color:#075296}
+#nav a[aria-current=page]{background:#e7f3fc;color:#064e90;border-left-color:#08a99b}#nav a[aria-current=page] small{color:#056b68}
+#side .grp{font-size:12px;color:#607383;padding:16px 22px 4px;font-weight:600}
+#side dl{margin:0;padding:4px 22px 12px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;font-size:13px}
+#side dt{color:#607383}#side dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+#side .foot{margin-top:auto;padding:14px 22px 18px;font-size:12px;color:#607383;border-top:1px solid var(--line)}
+#status{display:block;min-height:18px;color:#056b68}
+#top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+#top .in{max-width:1840px;margin:0 auto;padding:10px 24px;display:flex;align-items:center;gap:12px;min-height:56px}
+#top .crumb{font-size:14px;color:var(--mute)}#top .crumb b{color:var(--ink);font-weight:800}
+#top .pill{margin-left:auto;font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:20px;padding:4px 12px;white-space:nowrap}
+#menu{display:none;width:44px;height:44px;padding:0;border-radius:8px}
+#menu svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2}
+#scrim{display:none}
+.shell{margin-left:232px}
+main{max-width:1840px;margin:0 auto;padding:22px 24px 60px}
+@media(max-width:900px){#side{transform:translateX(-100%);transition:transform .2s}body.open #side{transform:none;box-shadow:0 0 40px rgba(0,0,0,.4)}.shell{margin-left:0}#menu{display:inline-block}
+ body.open #scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:25}#top .pill{display:none}main{padding:18px 16px 60px}#top .in{padding:8px 16px}}
+section.page{display:none}section.page.on{display:block}
+.lede{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:end;margin-bottom:16px}.lede p{margin:0;max-width:72ch;color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:18px}
+.kpi{padding:12px 14px;border-right:1px solid var(--line)}
+.kpi .v{font-size:clamp(24px,2.6vw,32px);font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:13px;color:var(--mute)}.kpi .v.acc{color:var(--mag)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) clamp(296px,22vw,356px);gap:16px;align-items:start}
+.grid2e{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media(max-width:1160px){.grid2{grid-template-columns:1fr}}
+@media(max-width:980px){.grid2e{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:16px}
+.card>p{margin:0 0 10px;color:var(--mute);font-size:14px}
+.mapbox{position:relative;height:min(68vh,640px);min-height:380px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--out);touch-action:none}
+#week-grid{display:grid;grid-template-columns:96px repeat(24,minmax(32px,1fr));gap:3px;align-items:center;font-size:12px;text-align:center}
+#week-grid b{position:sticky;left:0;background:var(--panel);text-align:left;line-height:34px}
+#week-grid button{padding:0;min-height:32px;border:0;border-radius:5px;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+#week-grid button[aria-pressed=true]{box-shadow:inset 0 0 0 3px #063870,inset 0 0 0 4px white}
+#week-grid button:hover{box-shadow:inset 0 0 0 2px #063870}
+#streets{isolation:isolate}
+#streets .leaflet-tile-pane{filter:grayscale(1) contrast(.83) brightness(1.06)}
+#streets .signal-layer{pointer-events:none}
+#streets .leaflet-control-attribution{color:#333;background:#fffffff2}
+.mapbox:not(#streets) canvas{display:block;cursor:grab}
+.mapctl{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:4px}
+.mapctl button{width:40px;height:40px;padding:0;font-weight:800;font-size:18px}
+.maplab{position:absolute;left:10px;bottom:10px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:13px}
+.seg{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}.seg button{font-size:14px;padding:6px 10px}
+.seg button[aria-pressed=true]{background:#075296;color:white;border-color:#075296}
+.legend{display:flex;flex-wrap:wrap;gap:2px;font-size:12px;margin:6px 0}
+.legend i{display:inline-block;width:100%;height:12px;border-radius:2px}
+.legend div{flex:1 1 40px;text-align:center}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.row label{font-size:14px;color:var(--mute);display:flex;gap:6px;align-items:center}
+.chart{position:relative;height:260px}.chart.tall{height:340px}.chart.short{height:180px}
+.chart canvas{display:block}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;color:var(--mute);border-bottom:2px solid var(--ink);padding:6px 8px;cursor:pointer;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
+tr.click{cursor:pointer}tr.click:hover td{background:color-mix(in srgb,var(--mag) 8%,transparent)}
+.bars .b{display:grid;grid-template-columns:9em minmax(0,1fr) 5em;gap:8px;align-items:center;font-size:14px;margin:4px 0}
+.bars .t{height:14px;background:color-mix(in srgb,var(--ink) 8%,transparent);border-radius:0 4px 4px 0;overflow:hidden}
+.bars .t i{display:block;height:100%;border-radius:0 4px 4px 0;background:var(--brown)}
+.bars .n{text-align:right;font-variant-numeric:tabular-nums}
+.pri{list-style:none;margin:0;padding:0}.pri li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.pri li:hover{background:color-mix(in srgb,var(--mag) 6%,transparent)}
+.pri .k{font-size:26px;font-weight:800;color:var(--mag);line-height:1}
+.pri b{display:block}.pri span{font-size:13px;color:var(--mute)}
+.stack{display:flex;height:16px;border-radius:4px;overflow:hidden;gap:2px;margin:6px 0}.stack i{display:block;height:100%}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;border:1px solid currentColor;white-space:nowrap}
+#tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.4;padding:8px 10px;border-radius:6px;max-width:300px;display:none;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+#tip b{font-weight:800}
+details summary{cursor:pointer;font-weight:600}
+.note{font-size:13px;color:var(--mute);border-left:3px solid var(--brown);padding:2px 0 2px 10px;margin:8px 0}
+.dq{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.dq .card{margin:0}.dq .v{font-size:26px;font-weight:800}
+.surge{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.surge canvas{width:120px;height:40px}
+.pager{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px}
+footer{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;max-width:1840px;margin:0 auto;padding:16px 24px;color:var(--mute);font-size:13px}
+details{margin:12px 0;border-top:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600;padding:14px 0;color:var(--ink)}
+.lede h2{font-size:clamp(22px,2.4vw,30px)}
+.lede p{font-size:14px}
+@media(max-width:900px){#ov-kpis{grid-template-columns:repeat(2,1fr)}}
+</style>
+<div id="tip"></div>
+<aside id="side" aria-label="Sections">
+<div class="brand"><img src="ats-algerie.jpg" alt="ATS Algérie — Satcom Operator"></div>
+<nav id="nav"><a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span>Network overview</span><small>Where are the problems?</small></a><a href="#temporal"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Temporal analysis</span><small>When do they occur?</small></a><a href="#mobility"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8 16c4-1 2-7 8-8"/></svg><span>Mobility &amp; segments</span><small>Under what conditions?</small></a><a href="#anomalies"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg><span>Anomaly detection</span><small>What is unusual?</small></a><a href="#prediction"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/></svg><span>Predictive intelligence</span><small>What happens next?</small></a></nav>
+
+
+
+
+<div class="foot"><span id="status">Loading data…</span>HAICK 2026</div>
+</aside>
+<div id="scrim"></div>
+<div class="shell">
+<div id="top"><div class="in"><button id="menu" aria-label="Open menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="crumb">Dashboard / <b id="crumb">Network overview</b></div><span class="pill">Mar 2023 – Mar 2024</span></div></div>
+<main>
+
+<!-- 1. OVERVIEW -->
+<section class="page" id="p-overview">
+<div class="lede"><h2 id="ov-title">Weak signal across Algeria</h2><p id="ov-sub">Oct–Nov 2023 missing. Blank areas have unknown coverage.</p></div>
+<div class="kpis" id="ov-kpis"></div>
+<div class="grid2">
+<div>
+<div class="seg" id="ov-mode"></div>
+<div class="seg">
+<button id="street-toggle">OpenStreetMap</button>
+<button id="heat-toggle" aria-pressed="true">Smooth heat</button>
+<button id="country">All Algeria</button>
+<span class="small mute" role="status" id="street-status"></span>
+</div>
+<div id="streets" class="mapbox" hidden></div>
+<div class="mapbox" id="ov-map"><div class="mapctl"><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button><button data-z="0" aria-label="Reset view">⌂</button></div><div class="maplab" id="ov-lab"></div></div>
+<div class="legend" id="ov-leg"></div>
+<p class="note" id="ov-note"></p>
+</div>
+<div>
+<div class="card"><h3>Top 5 priority areas</h3><p>8 km cells · 300+ alerts</p><ol class="pri" id="ov-pri"></ol></div>
+<div class="card" id="ov-cell"><h3>Cell details</h3><p>Hover or tap a hexagon on the map.</p></div>
+</div>
+</div>
+<details><summary>Zone rankings and data gaps</summary>
+<div class="grid2e">
+<div class="card"><h3>Zones by alert volume</h3><p>Select a zone to zoom in.</p><div class="scroll"><table id="ov-zones"></table></div></div>
+<div class="card"><h3>Limited data</h3><p>Hatched cells have fewer than 30 alerts.</p><div class="bars" id="ov-sparse"></div></div>
+</div>
+</details>
+</section>
+
+<!-- 2. TEMPORAL -->
+<section class="page" id="p-temporal">
+<div class="lede"><h2 id="tm-title">When do problems occur?</h2><p>Drag to select a period. Double-click to reset.</p></div>
+<div class="row"><label>Zone <select id="tm-zone"></select></label><label>Measure <select id="tm-metric"><option value="n">Alerts</option><option value="d">Outage hours</option></select></label><span class="small mute" id="tm-res"></span></div>
+<div class="card"><h3 id="tm-tl-h">History</h3><div class="chart tall" id="tm-tl"></div><p class="small mute" id="tm-tl-note"></p></div>
+<details><summary>Daily calendar</summary>
+<div class="card"><h3>Calendar</h3><p>Alerts per day. Blank days have no source file.</p><div class="chart short" id="tm-cal"></div></div>
+</details>
+<div class="grid2e">
+<div class="card"><h3 id="tm-hw-h">Hour × weekday</h3><p>Average alerts per observed day.</p><div class="chart" id="tm-hw"></div></div>
+<div class="card"><h3>Month by month</h3><p>Daily average</p><div class="bars" id="tm-mon"></div></div>
+</div>
+<details><summary>Compare periods</summary>
+<div class="card"><h3>Compare two periods</h3><p>Each period is a date range plus an hour-of-day window. Figures are national and normalised per day.</p>
+<div class="row"><label>Preset <select id="cmp-pre"></select></label></div>
+<div class="grid2e">
+<div class="row"><b style="color:var(--c1)">A</b><input type="date" id="a0" aria-label="Period A start"><input type="date" id="a1" aria-label="Period A end"><label>hours <select id="ah0"></select>–<select id="ah1"></select></label></div>
+<div class="row"><b style="color:var(--c3)">B</b><input type="date" id="b0" aria-label="Period B start"><input type="date" id="b1" aria-label="Period B end"><label>hours <select id="bh0"></select>–<select id="bh1"></select></label></div>
+</div>
+<div class="kpis" id="cmp-kpis"></div>
+<div class="grid2e"><div><h3>Alerts per day by hour</h3><div class="chart" id="cmp-h"></div></div><div><h3>Alerts per day by weekday</h3><div class="chart" id="cmp-w"></div></div></div>
+</div>
+</details>
+</section>
+
+<!-- 3. MOBILITY -->
+<section class="page" id="p-mobility">
+<div class="lede"><h2 id="mb-title">Under what conditions?</h2><p>Endpoints show displacement, not the route taken.</p></div>
+<div class="kpis" id="mb-kpis"></div>
+<details><summary>Classification rules</summary>
+<div class="card"><h3>How each alert is classified</h3><div class="stack" id="mb-stack" style="height:26px"></div><div class="scroll"><table id="mb-rules"></table></div></div>
+</details>
+<div class="grid2">
+<div>
+<div class="seg" id="mb-mode"></div>
+<div class="mapbox" id="mb-map"><div class="mapctl"><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button><button data-z="0" aria-label="Reset view">⌂</button></div><div class="maplab" id="mb-lab"></div></div>
+<div class="legend" id="mb-leg"></div>
+</div>
+<div class="card"><h3>Distance moved vs duration</h3><p>Alerts with both endpoints · log scale</p><div class="row"><select id="mb-hcls" aria-label="Class shown"></select></div><div class="chart tall" id="mb-h2"></div></div>
+</div>
+<details><summary>Speed and duration by class</summary>
+<div class="grid2e">
+<div class="card"><h3>Minimum speed by class</h3><div class="bars" id="mb-speed"></div></div>
+<div class="card"><h3>Duration by class</h3><div class="chart" id="mb-dur"></div></div>
+</div>
+</details>
+<div class="card"><h3>Segment explorer</h3><p>3,500 sampled alerts · Select a row to locate it.</p>
+<div class="row"><select id="mb-tcls" aria-label="Filter class"></select><select id="mb-tzone" aria-label="Filter zone"></select></div>
+<div class="scroll"><table id="mb-table"></table></div><div class="pager" id="mb-pager"></div></div>
+</section>
+
+<!-- 4. ANOMALIES -->
+<section class="page" id="p-anomalies">
+<div class="lede"><h2 id="an-title">Data quality and alert spikes</h2><p>Telemetry gaps can hide incidents.</p></div>
+<div class="kpis" id="an-kpis"></div>
+
+<details><summary>Record quality checks</summary>
+<div class="dq" id="an-dq" style="margin-bottom:18px"></div>
+</details>
+<div class="grid2">
+<div>
+<div class="seg" id="an-mode"></div>
+<div class="mapbox" id="an-map"><div class="mapctl"><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button><button data-z="0" aria-label="Reset view">⌂</button></div><div class="maplab" id="an-lab"></div></div>
+<div class="legend" id="an-leg"></div>
+</div>
+<div class="card"><h3>Sudden surges</h3><p>At least 3× the recent median and 6 robust deviations above it.</p><div id="an-surges" style="max-height:560px;overflow:auto"></div></div>
+</div>
+<details><summary>Hourly anomalies and model scores</summary>
+<div class="grid2e">
+<div class="card"><h3>National spikes and telemetry gaps</h3><p>Each hour against the median of the same hour in the previous 8 weeks.</p><div class="scroll"><table id="an-hours"></table></div></div>
+<div class="card"><h3>Isolation Forest score</h3><p id="an-ml-p"></p><div class="chart short" id="an-hist"></div><div class="bars" id="an-zone"></div></div>
+</div>
+<div class="card"><h3>Most unusual alerts found by the model</h3><p>Each line says which features made the alert stand out, compared with all other alerts.</p><div class="scroll"><table id="an-ml"></table></div><div class="pager" id="an-pager"></div></div>
+</details>
+</section>
+
+<!-- 5. PREDICTION -->
+<section class="page" id="p-prediction">
+<div class="lede"><h2 id="pr-title">What is likely to happen?</h2><p>Hourly estimates based on 2023–24 patterns.</p></div>
+<div class="card">
+<div class="row">
+<label>Date <input type="date" id="pr-date"></label>
+<label>or weekday <select id="pr-dow"></select></label>
+<label>month <select id="pr-mon"></select></label>
+<label>hour <select id="pr-hour"></select></label>
+<label>region <select id="pr-zone"></select></label>
+<button id="pr-play" aria-pressed="false">▶ Play 24 h</button>
+</div>
+<p class="small mute" id="pr-ctx" style="margin:0"></p>
+</div>
+<div class="card">
+<h3>Next 7 days · hourly forecast</h3>
+<p id="week-range"></p>
+<div class="seg" id="week-metric"></div>
+<div class="scroll"><div id="week-grid"></div></div>
+<div class="small mute">Select an hour to update the map.</div>
+<strong id="week-detail" aria-live="polite"></strong>
+</div>
+<div class="kpis" id="pr-kpis"></div>
+<div class="grid2">
+<div>
+<div class="mapbox" id="pr-map"><div class="mapctl"><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button><button data-z="0" aria-label="Reset view">⌂</button></div><div class="maplab" id="pr-lab"></div></div>
+<div class="legend" id="pr-leg"></div>
+</div>
+<div class="card"><h3>Expected hotspots at this hour</h3><p>Reliability reflects past forecast errors.</p><div id="pr-list" style="max-height:600px;overflow:auto"></div></div>
+</div>
+<details><summary>24-hour trends</summary>
+<div class="grid2e">
+<div class="card"><h3>Predicted alerts over 24 hours</h3><div class="chart" id="pr-24"></div></div>
+<div class="card"><h3>Predicted outage hours over 24 hours</h3><div class="chart" id="pr-24d"></div></div>
+</div>
+</details>
+<details><summary>Forecast accuracy and model details</summary>
+
+<div class="kpis" id="pr-mkpis"></div>
+<div class="card"><h3>Backtest: February – March 2024, national alerts per hour</h3><p>The model never saw these weeks. Drag the strip to zoom.</p><div class="chart tall" id="pr-bt"></div></div>
+<div class="grid2e">
+<div class="card"><h3>Errors, model vs naive baseline</h3><p>Baseline: each zone's average for that weekday and hour in the training months.</p><div class="scroll"><table id="pr-met"></table></div></div>
+<div class="card"><h3>Calibration</h3><p>Zone-days grouped into tenths by predicted volume: predicted vs actual average.</p><div class="chart" id="pr-cal"></div></div>
+</div>
+<div class="grid2e">
+<div class="card"><h3>What drives the forecast</h3><p>Permutation importance: rise in mean absolute error when a feature is shuffled.</p><div class="bars" id="pr-imp"></div></div>
+<div class="card"><h3>Ramadan shifts the daily rhythm</h3><p>Model multiplier applied during Ramadan, by hour. Above 1 means more alerts than a normal day.</p><div class="chart" id="pr-ram"></div></div>
+</div>
+</details>
+</section>
+</main>
+<footer id="foot">HAICK 2026 · 334 observed days · Zones named by nearest wilaya seat</footer>
+</div>
+
+<script src="leaflet.js"></script>
+<script src="street-map.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fN=n=>n==null||isNaN(n)?'–':Math.round(n).toLocaleString('en-US');
+const f1=n=>n==null||isNaN(n)?'–':(+n).toLocaleString('en-US',{maximumFractionDigits:1,minimumFractionDigits:1});
+const fK=n=>n>=1e6?f1(n/1e6)+' M':n>=1e4?Math.round(n/1e3)+' k':fN(n);
+const fD=s=>s==null?'–':s>=3600?f1(s/3600)+' h':s>=60?Math.round(s/60)+' min':Math.round(s)+' s';
+const fKm=k=>k==null?'–':k>=10?fN(k)+' km':k>=1?f1(k)+' km':Math.round(k*1000)+' m';
+let probe=null,cssCache={};
+const cssv=n=>{if(cssCache[n])return cssCache[n];if(!probe){probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe)}probe.style.color='var('+n+')';return cssCache[n]=getComputedStyle(probe).color};
+const resetCss=()=>{cssCache={}};
+const T0=Date.UTC(2023,2,1), DAY=864e5;
+const dstr=ms=>{const d=new Date(ms);return d.getUTCDate()+' '+MON[d.getUTCMonth()]+' '+d.getUTCFullYear()};
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DOW=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const CLS=[{n:'Localized',c:'--c1',d:'Moved under 300 m or slower than 3 km/h'},{n:'Shadow-zone crossing',c:'--c2',d:'Moving, outage under 2 min'},{n:'Prolonged while moving',c:'--c3',d:'Moving, outage of 2 min or more'},{n:'GPS anomaly',c:'--c4',d:'Over 250 km/h, over 400 km, or outside Algeria'},{n:'Position incomplete',c:'--c5',d:'Start or end position missing'}];
+const tip=$('#tip');
+function showTip(html,x,y){tip.innerHTML=html;tip.style.display='block';const r=tip.getBoundingClientRect();let L=x+14,T=y+14;if(L+r.width>innerWidth-8)L=x-r.width-14;if(T+r.height>innerHeight-8)T=y-r.height-14;tip.style.left=Math.max(4,L)+'px';tip.style.top=Math.max(4,T)+'px'}
+function hideTip(){tip.style.display='none'}
+const D={};
+async function load(name,label){
+  if(D[name])return D[name];
+  const st=$('#status');st.style.display='block';const r=await fetch('data/'+name+'.json');const rd=r.body.getReader();let got=0,chunks=[];
+  for(;;){const {done,value}=await rd.read();if(done)break;chunks.push(value);got+=value.length;st.textContent='Loading '+(label||name)+' · '+(got/1048576).toFixed(1)+' MB'}
+  const txt=new TextDecoder().decode(await new Blob(chunks).arrayBuffer());D[name]=JSON.parse(txt);st.textContent='';return D[name]}
+
+/* ---------- colour ramps ---------- */
+function ramp(){return ['#219963','#9acb54','#f5d440','#ff982c','#f05229','#bd182d']}
+function isDark(){return document.documentElement.dataset.theme==='dark'}
+function quantBreaks(vals,qs){const a=vals.filter(v=>v!=null&&isFinite(v)).sort((x,y)=>x-y);return qs.map(q=>a[Math.min(a.length-1,Math.floor(q*a.length))])}
+function colorOf(v,br,R){let i=0;while(i<br.length&&v>br[i])i++;return R[i]}
+let hatch=null,hatchDark=null;
+function hatchPat(ctx){const d=isDark();if(d?hatchDark:hatch)return d?hatchDark:hatch;const c=document.createElement('canvas');c.width=c.height=7;const x=c.getContext('2d');x.strokeStyle=d?'#4f6b74':'#a9aea4';x.lineWidth=1.2;x.beginPath();x.moveTo(0,7);x.lineTo(7,0);x.stroke();const p=ctx.createPattern(c,'repeat');if(d)hatchDark=p;else hatch=p;return p}
+
+/* ---------- geometry (same projection as the Python pipeline) ---------- */
+let KX=93.36,KY=110.57,CITIES=[],LEVELS={L0:32,L1:8,L2:2,L3:.5};
+const S3=Math.sqrt(3);
+function hexCenter(q,r,s){return [s*S3*(q+r/2),s*1.5*r]}
+function hexRound(x,y,s){const q=(S3/3*x-y/3)/s,r=(2/3*y)/s;let X=q,Z=r,Y=-X-Z;let rx=Math.round(X),ry=Math.round(Y),rz=Math.round(Z);const dx=Math.abs(rx-X),dy=Math.abs(ry-Y),dz=Math.abs(rz-Z);if(dx>dy&&dx>dz)rx=-ry-rz;else if(!(dy>dz))rz=-rx-ry;return [rx,rz]}
+function placeName(lon,lat){let best=0,bd=1e9;CITIES.forEach((c,i)=>{const d=Math.hypot((lon-c[2])*KX,(lat-c[1])*KY);if(d<bd){bd=d;best=i}});const c=CITIES[best];if(bd<4)return c[0];const a=(Math.atan2((lon-c[2])*KX,(lat-c[1])*KY)*180/Math.PI+360)%360;return Math.round(bd)+' km '+['N','NE','E','SE','S','SW','W','NW'][Math.floor((a+22.5)/45)%8]+' of '+c[0]}
+const BORDER=[[-2.21,35.09],[-1.86,35.1],[-1.35,35.31],[-0.95,35.77],[-0.65,35.73],[-0.3,35.86],[0.08,35.95],[0.62,36.27],[1.32,36.53],[2.19,36.61],[2.45,36.6],[2.95,36.8],[3.25,36.79],[3.91,36.92],[4.8,36.89],[5.08,36.77],[5.77,36.82],[6.3,37.07],[6.9,36.9],[7.3,37.08],[7.76,36.94],[8.2,36.95],[8.62,36.94],[8.43,36.45],[8.3,35.8],[8.25,35.1],[8.3,34.65],[7.85,34.4],[7.55,33.95],[7.7,33.45],[7.95,33.2],[8.35,32.6],[9.05,32.1],[9.5,30.25],[9.9,29.5],[9.8,28.8],[9.85,27.3],[9.95,26.5],[10.25,25.6],[10.85,24.75],[11.55,24.3],[11.99,23.52],[7.45,20.85],[5.8,19.45],[4.25,19.15],[3.23,19.82],[2.4,20.06],[1.8,20.6],[1.15,20.74],[1.1,21.25],[-4.83,25],[-6.66,26.13],[-8.67,27.29],[-8.67,27.67],[-8.68,28.72],[-7.6,29.4],[-6.5,29.55],[-5.6,29.6],[-4.8,30],[-3.65,30.95],[-3.65,31.65],[-2.85,31.8],[-1.2,32.1],[-1.25,32.7],[-1.5,33.05],[-1.7,33.7],[-1.75,34.6],[-2.21,35.09]];
+const MAJOR=new Set(['Alger','Oran','Constantine','Annaba','Sétif','Batna','Béchar','Tamanrasset','Ouargla','Ghardaïa','Biskra','Tlemcen','Béjaïa','Djelfa','Adrar','Illizi','Tindouf','In Salah']);
+
+/* ---------- map component ---------- */
+function HexMap(el,opt){
+  const c=document.createElement('canvas');el.prepend(c);const ctx=c.getContext('2d');
+  const m={cx:3*KX,cy:28.2*KY,k:.4,w:0,h:0,opt,el};
+  const fit=()=>{m.atHome=true;const w=el.clientWidth,h=el.clientHeight;const b=opt.bbox||[-8.7,19,12,37.3];m.k=Math.min(w/((b[2]-b[0])*KX),h/((b[3]-b[1])*KY))*.90;m.cx=(b[0]+b[2])/2*KX;m.cy=(b[1]+b[3])/2*KY};
+  m.home=()=>{fit();m.draw()};
+  m.toS=(x,y)=>[(x-m.cx)*m.k+m.w/2,m.h/2-(y-m.cy)*m.k];
+  m.toKm=(px,py)=>[(px-m.w/2)/m.k+m.cx,m.cy-(py-m.h/2)/m.k];
+  m.level=function(){if(opt.fixedLevel)return opt.fixedLevel;for(const L of ['L3','L2','L1','L0'])if(LEVELS[L]*this.k>=5.5&&(opt.levels||['L0','L1','L2','L3']).includes(L))return L;return 'L0'};
+  m.ctx=ctx;m.hex=function(x,y,s){const ctx=this.ctx;ctx.beginPath();for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30);const p=this.toS(x+s*Math.cos(a),y+s*Math.sin(a));i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])}ctx.closePath()};
+  m.visible=(x,y,pad)=>{const p=m.toS(x,y);return p[0]>-pad&&p[0]<m.w+pad&&p[1]>-pad&&p[1]<m.h+pad};
+  m.flyTo=(lon,lat,k)=>{m.atHome=false;m.cx=lon*KX;m.cy=lat*KY;m.k=k||Math.max(m.k,3);m.draw()};
+  let raf=0;
+  m.draw=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;render()})};
+  function render(){
+    const w=el.clientWidth,h=el.clientHeight,d=devicePixelRatio||1;if(!w||!h)return;
+    if(m.w!==w||m.h!==h){c.width=w*d;c.height=h*d;c.style.width=w+'px';c.style.height=h+'px';if(!m.w||m.atHome)fit();m.w=w;m.h=h}
+    ctx.setTransform(d,0,0,d,0,0);ctx.fillStyle=cssv('--out');ctx.fillRect(0,0,w,h);
+    ctx.beginPath();BORDER.forEach(([lo,la],i)=>{const q=m.toS(lo*KX,la*KY);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])});ctx.fillStyle=cssv('--land');ctx.fill();
+    // graticule
+    ctx.strokeStyle=cssv('--line');ctx.lineWidth=.6;ctx.beginPath();const st=m.k>6?.5:2;
+    for(let lo=-10;lo<=14;lo+=st){const a=m.toS(lo*KX,15*KY),b=m.toS(lo*KX,40*KY);ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1])}
+    for(let la=16;la<=40;la+=st){const a=m.toS(-12*KX,la*KY),b=m.toS(14*KX,la*KY);ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1])}ctx.stroke();
+    opt.layer&&opt.layer(ctx,m);
+    ctx.beginPath();BORDER.forEach(([lo,la],i)=>{const q=m.toS(lo*KX,la*KY);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])});ctx.strokeStyle=cssv('--brown');ctx.lineWidth=1.4;ctx.setLineDash([6,3]);ctx.stroke();ctx.setLineDash([]);
+    // cities
+    ctx.font='600 12px Overpass,system-ui';ctx.textBaseline='middle';
+    CITIES.forEach(cc=>{if(!(MAJOR.has(cc[0])||m.k>1.1))return;const q=m.toS(cc[2]*KX,cc[1]*KY);if(q[0]<-50||q[0]>w+50||q[1]<-20||q[1]>h+20)return;
+      ctx.fillStyle=cssv('--ink');ctx.beginPath();ctx.arc(q[0],q[1],2.6,0,7);ctx.fill();ctx.lineWidth=3;ctx.strokeStyle=cssv('--land');ctx.strokeText(cc[0],q[0]+5,q[1]);ctx.fillText(cc[0],q[0]+5,q[1])});
+    ctx.font='italic 13px Overpass,system-ui';ctx.fillStyle=cssv('--mute');let p=m.toS(4.5*KX,37.6*KY);if(p[1]>10)ctx.fillText('Mediterranean Sea',p[0],p[1]);
+    opt.overlay&&opt.overlay(ctx,m);
+    opt.onView&&opt.onView(m);
+  }
+  // interaction
+  const pts=new Map();let moved=false,last=null,pinch=0;
+  c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.offsetX,e.offsetY]);moved=false;last=[e.offsetX,e.offsetY];if(pts.size===2){const [a,b]=[...pts.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1])}});
+  c.addEventListener('pointermove',e=>{
+    if(pts.has(e.pointerId)){const pr=pts.get(e.pointerId);pts.set(e.pointerId,[e.offsetX,e.offsetY]);
+      if(pts.size===2){const [a,b]=[...pts.values()];const dd=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch){zoomAt((a[0]+b[0])/2,(a[1]+b[1])/2,dd/pinch)}pinch=dd;moved=true;return}
+      const dx=e.offsetX-pr[0],dy=e.offsetY-pr[1];if(Math.abs(e.offsetX-last[0])+Math.abs(e.offsetY-last[1])>4)moved=true;m.atHome=false;m.cx-=dx/m.k;m.cy+=dy/m.k;m.draw();hideTip();return}
+    opt.hover&&opt.hover(m,m.toKm(e.offsetX,e.offsetY),e)});
+  const up=e=>{if(pts.has(e.pointerId)){pts.delete(e.pointerId);pinch=0;if(!moved&&opt.click)opt.click(m,m.toKm(e.offsetX,e.offsetY),e)}};
+  c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up);c.addEventListener('pointerleave',()=>{hideTip();opt.leave&&opt.leave()});
+  function zoomAt(px,py,f){m.atHome=false;const [x,y]=m.toKm(px,py);m.k=Math.max(.15,Math.min(60,m.k*f));m.cx=x-(px-m.w/2)/m.k;m.cy=y+(py-m.h/2)/m.k;m.draw()}
+  c.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.offsetX,e.offsetY,Math.exp(-e.deltaY*.0018))},{passive:false});
+  c.addEventListener('dblclick',e=>zoomAt(e.offsetX,e.offsetY,2));
+  el.querySelectorAll('.mapctl button').forEach(b=>b.onclick=()=>{const z=+b.dataset.z;z?zoomAt(m.w/2,m.h/2,z>0?1.8:1/1.8):m.home()});
+  const ro=new ResizeObserver(()=>m.draw());ro.observe(el);
+  return m}
+
+/* ---------- hex data ---------- */
+async function hexLevel(L){const h=await load('hex_'+L,'map '+LEVELS[L]+' km');if(!h._x){const s=h.s,n=h.q.length;h._x=new Float64Array(n);h._y=new Float64Array(n);h._idx=new Map();for(let i=0;i<n;i++){const [x,y]=hexCenter(h.q[i],h.r[i],s);h._x[i]=x;h._y[i]=y;h._idx.set(h.q[i]+','+h.r[i],i)}}return h}
+function pick(h,km){const [q,r]=hexRound(km[0],km[1],h.s);const i=h._idx.get(q+','+r);return i==null?-1:i}
+
+/* ---------- small chart toolkit (canvas) ---------- */
+const charts=[];
+function surface(el){let c=el.querySelector('canvas');if(!c){c=document.createElement('canvas');el.appendChild(c)}const w=el.clientWidth,h=el.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;c.style.width=w+'px';c.style.height=h+'px';const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);return {c,x,w,h}}
+function niceTicks(a,b,n){if(b<=a)b=a+1;const s=(b-a)/n,p=10**Math.floor(Math.log10(s)),e=s/p,st=(e<1.5?1:e<3?2:e<7?5:10)*p;const t=[];for(let v=Math.ceil(a/st)*st;v<=b+1e-9;v+=st)t.push(+v.toFixed(10));return t}
+const yfmt=v=>Math.abs(v)>=1e6?(v/1e6)+'M':Math.abs(v)>=1e3?(v/1e3)+'k':String(v);
+function timeTicks(a,b,w){const H=36e5,steps=[6e5,18e5,H,3*H,6*H,12*H,DAY,2*DAY,7*DAY,14*DAY,30*DAY,61*DAY,91*DAY];const need=(b-a)/(w/80);let st=steps.find(s=>s>=need)||91*DAY;const t=[];
+  if(st>=30*DAY){const mstep=Math.round(st/(30*DAY));let d=new Date(a);d=Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1);while(d<=b){const dd=new Date(d);if(dd.getUTCMonth()%mstep===0)t.push([d,MON[dd.getUTCMonth()]+(dd.getUTCMonth()===0||t.length===0?' '+dd.getUTCFullYear():'')]);d=Date.UTC(dd.getUTCFullYear(),dd.getUTCMonth()+1,1)}return t}
+  for(let v=Math.ceil(a/st)*st;v<=b;v+=st){const d=new Date(v);t.push([v,st>=DAY?d.getUTCDate()+' '+MON[d.getUTCMonth()]:(d.getUTCHours()===0&&d.getUTCMinutes()===0?d.getUTCDate()+' '+MON[d.getUTCMonth()]:String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0'))])}return t}
+
+// Line chart with optional brush strip. o.get(x0,x1) -> {series:[{name,color,pts,dash,width,area}], res}
+function LineChart(el,o){
+  const ch={el,o,v0:o.x0,v1:o.x1};const PL=48,PR=12,PT=10,OV=o.brush?44:0,PB=22+OV;
+  let cur=null,hov=null;
+  ch.draw=()=>{const {c,x,w,h}=surface(el);ch.c=c;ch.w=w;ch.h=h;const pw=w-PL-PR,ph=h-PT-PB;if(pw<20||ph<20)return;
+    cur=o.get(ch.v0,ch.v1);let ymax=0,ymin=0;cur.series.forEach(s=>s.pts.forEach(p=>{if(p[1]!=null&&p[0]>=ch.v0&&p[0]<=ch.v1){if(p[1]>ymax)ymax=p[1];if(p[1]<ymin)ymin=p[1]}}));if(o.ymax)ymax=Math.max(ymax,o.ymax);ymax=ymax*1.08||1;
+    const X=v=>PL+(v-ch.v0)/(ch.v1-ch.v0)*pw,Y=v=>PT+ph-(v-ymin)/(ymax-ymin)*ph;ch.X=X;ch.Y=Y;ch.pw=pw;
+    x.font='12px Overpass,system-ui';x.fillStyle=cssv('--mute');x.strokeStyle=cssv('--line');x.lineWidth=1;
+    niceTicks(ymin,ymax,4).forEach(t=>{const yy=Math.round(Y(t))+.5;x.beginPath();x.moveTo(PL,yy);x.lineTo(PL+pw,yy);x.stroke();x.textAlign='right';x.textBaseline='middle';x.fillText((o.yf||yfmt)(t),PL-6,yy)});
+    (o.bands||[]).forEach(b=>{if(b[1]<ch.v0||b[0]>ch.v1)return;x.fillStyle=cssv('--line');x.globalAlpha=.55;x.fillRect(X(Math.max(b[0],ch.v0)),PT,X(Math.min(b[1],ch.v1))-X(Math.max(b[0],ch.v0)),ph);x.globalAlpha=1;if(b[2]){x.fillStyle=cssv('--mute');x.textAlign='left';x.textBaseline='top';x.fillText(b[2],X(Math.max(b[0],ch.v0))+4,PT+2)}});
+    x.textAlign='center';x.textBaseline='top';x.fillStyle=cssv('--mute');
+    const tt=o.xtype==='num'?niceTicks(ch.v0,ch.v1,Math.max(2,pw/70|0)).map(v=>[v,(o.xf||String)(v)]):timeTicks(ch.v0,ch.v1,pw);
+    tt.forEach(([v,l])=>{if(v<ch.v0||v>ch.v1)return;x.fillText(l,X(v),PT+ph+5)});
+    x.save();x.beginPath();x.rect(PL,PT-2,pw,ph+4);x.clip();
+    cur.series.forEach(s=>{x.strokeStyle=s.color;x.lineWidth=s.width||2;x.setLineDash(s.dash||[]);x.lineJoin='round';
+      if(s.bars){const bw=Math.max(1,pw/((ch.v1-ch.v0)/(s.bars))-2);x.fillStyle=s.color;s.pts.forEach(p=>{if(p[1]==null)return;const xx=X(p[0]);x.fillRect(xx-bw/2,Y(p[1]),bw,Y(0)-Y(p[1]))});return}
+      if(s.dots){x.fillStyle=s.color;s.pts.forEach(p=>{x.beginPath();x.arc(X(p[0]),Y(p[1]),5,0,7);x.fill()});return}
+      x.beginPath();let on=false;s.pts.forEach(p=>{if(p[1]==null){on=false;return}const xx=X(p[0]),yy=Y(p[1]);on?x.lineTo(xx,yy):x.moveTo(xx,yy);on=true});x.stroke();x.setLineDash([])});
+    (o.marks?o.marks(ch.v0,ch.v1):[]).forEach(mk=>{const xx=X(mk[0]),yy=Y(mk[1]);x.fillStyle=cssv('--mag');x.beginPath();x.arc(xx,yy,4.5,0,7);x.fill();x.strokeStyle=cssv('--panel');x.lineWidth=2;x.stroke()});
+    if(hov!=null){x.strokeStyle=cssv('--ink');x.lineWidth=1;x.beginPath();x.moveTo(X(hov)+.5,PT);x.lineTo(X(hov)+.5,PT+ph);x.stroke()}
+    x.restore();
+    if(o.brush){const oy=h-OV+4,oh=OV-8,full=o.overview();let om=0;full.forEach(p=>{if(p[1]>om)om=p[1]});const OX=v=>PL+(v-o.x0)/(o.x1-o.x0)*pw;
+      x.fillStyle=cssv('--line');x.fillRect(PL,oy,pw,oh);x.strokeStyle=cssv('--mute');x.lineWidth=1;x.beginPath();let on=false;full.forEach(p=>{if(p[1]==null){on=false;return}const xx=OX(p[0]),yy=oy+oh-p[1]/om*(oh-2);on?x.lineTo(xx,yy):x.moveTo(xx,yy);on=true});x.stroke();
+      const b0=OX(ch.v0),b1=OX(ch.v1);x.fillStyle=cssv('--mag');x.globalAlpha=.18;x.fillRect(b0,oy,Math.max(2,b1-b0),oh);x.globalAlpha=1;x.fillStyle=cssv('--mag');x.fillRect(b0-2,oy,4,oh);x.fillRect(b1-2,oy,4,oh);ch.OX=OX;ch.oy=oy}
+    o.onDraw&&o.onDraw(ch,cur)};
+  const clamp=()=>{const span=Math.max(o.minSpan||0,ch.v1-ch.v0);if(ch.v1-ch.v0<span){const mid=(ch.v0+ch.v1)/2;ch.v0=mid-span/2;ch.v1=mid+span/2}if(ch.v0<o.x0){ch.v1+=o.x0-ch.v0;ch.v0=o.x0}if(ch.v1>o.x1){ch.v0-=ch.v1-o.x1;ch.v1=o.x1}ch.v0=Math.max(o.x0,ch.v0)};
+  ch.set=(a,b)=>{ch.v0=a;ch.v1=b;clamp();ch.draw()};
+  let drag=null;
+  el.addEventListener('pointerdown',e=>{const r=el.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;el.setPointerCapture(e.pointerId);
+    if(o.brush&&py>=ch.oy){const b0=ch.OX(ch.v0),b1=ch.OX(ch.v1),vx=o.x0+(px-PL)/ch.pw*(o.x1-o.x0);drag={t:Math.abs(px-b0)<8?'l':Math.abs(px-b1)<8?'r':(px>b0&&px<b1)?'m':'n',px,v0:ch.v0,v1:ch.v1,vx}}
+    else if(o.zoom!==false)drag={t:'p',px,v0:ch.v0,v1:ch.v1}});
+  el.addEventListener('pointermove',e=>{const r=el.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+    if(drag){const scale=drag.t==='p'?(drag.v1-drag.v0)/ch.pw:(o.x1-o.x0)/ch.pw,dv=(px-drag.px)*scale;
+      if(drag.t==='p'){ch.v0=drag.v0-dv;ch.v1=drag.v1-dv}else if(drag.t==='m'){ch.v0=drag.v0+dv;ch.v1=drag.v1+dv}else if(drag.t==='l')ch.v0=Math.min(drag.v0+dv,ch.v1-(o.minSpan||0));else if(drag.t==='r')ch.v1=Math.max(drag.v1+dv,ch.v0+(o.minSpan||0));else{const vx=o.x0+(px-PL)/ch.pw*(o.x1-o.x0);ch.v0=Math.min(drag.vx,vx);ch.v1=Math.max(drag.vx,vx)}
+      clamp();hov=null;ch.draw();hideTip();return}
+    if(!cur||px<PL||px>PL+ch.pw||(o.brush&&py>=ch.oy)){hov=null;hideTip();return}
+    const v=ch.v0+(px-PL)/ch.pw*(ch.v1-ch.v0);let best=null,bd=1e18;const s0=cur.series[0];for(const p of s0.pts){const d=Math.abs(p[0]-v);if(d<bd){bd=d;best=p[0]}}
+    if(best==null)return;hov=best;ch.draw();
+    const lines=cur.series.map(s=>{const p=s.pts.find(q=>q[0]===best);return p&&p[1]!=null?`<span style="color:${s.color}">■</span> ${esc(s.name)}: <b>${(o.tf||fN)(p[1])}</b>`:''}).filter(Boolean);
+    showTip(`<b>${esc((o.tx||(t=>o.xtype==='num'?t:fmtT(t,cur.res)))(best))}</b><br>${lines.join('<br>')}`,e.clientX,e.clientY)});
+  el.addEventListener('pointerup',()=>{drag=null});el.addEventListener('pointerleave',()=>{hov=null;hideTip();ch.draw()});
+  el.addEventListener('wheel',e=>{if(o.zoom===false)return;e.preventDefault();const r=el.getBoundingClientRect(),px=e.clientX-r.left;const v=ch.v0+(px-PL)/ch.pw*(ch.v1-ch.v0),f=Math.exp(e.deltaY*.0015);ch.v0=v-(v-ch.v0)*f;ch.v1=v+(ch.v1-v)*f;clamp();ch.draw()},{passive:false});
+  el.addEventListener('dblclick',()=>{ch.v0=o.x0;ch.v1=o.x1;ch.draw()});
+  new ResizeObserver(()=>ch.draw()).observe(el);charts.push(ch);return ch}
+function fmtT(t,res){const d=new Date(t);const ds=DOW[(d.getUTCDay()+6)%7]+' '+d.getUTCDate()+' '+MON[d.getUTCMonth()]+' '+d.getUTCFullYear();if(res==='day')return ds;const hh=String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0');return ds+', '+hh+(res==='hour'?'–'+String((d.getUTCHours()+1)%24).padStart(2,'0')+':00':'')}
+
+// Heat grid: o.rows, o.cols, o.val(r,c), o.color(v), o.rl(r), o.cl(c) (label or ''), o.tip(r,c)
+function HeatGrid(el,o){const ch={el};const PL=o.pl||40,PT=o.pt||4,PB=o.pb||20,PR=6;
+  ch.draw=()=>{const {c,x,w,h}=surface(el);const cw=(w-PL-PR)/o.cols,rh=(h-PT-PB)/o.rows;ch.cw=cw;ch.rh=rh;
+    for(let r=0;r<o.rows;r++)for(let k=0;k<o.cols;k++){const v=o.val(r,k);x.fillStyle=v==null?'transparent':o.color(v);if(v!=null)x.fillRect(PL+k*cw+.5,PT+r*rh+.5,Math.max(1,cw-1),Math.max(1,rh-1))}
+    x.font='12px Overpass,system-ui';x.fillStyle=cssv('--mute');x.textAlign='right';x.textBaseline='middle';for(let r=0;r<o.rows;r++){const l=o.rl(r);if(l)x.fillText(l,PL-5,PT+(r+.5)*rh)}
+    x.textAlign='center';x.textBaseline='top';for(let k=0;k<o.cols;k++){const l=o.cl(k);if(l)x.fillText(l,PL+(k+.5)*cw,h-PB+4)}};
+  el.addEventListener('pointermove',e=>{const r=el.getBoundingClientRect(),px=e.clientX-r.left-PL,py=e.clientY-r.top-PT;const k=Math.floor(px/ch.cw),rr=Math.floor(py/ch.rh);if(k<0||rr<0||k>=o.cols||rr>=o.rows||o.val(rr,k)==null){hideTip();return}showTip(o.tip(rr,k),e.clientX,e.clientY)});
+  el.addEventListener('pointerleave',hideTip);new ResizeObserver(()=>ch.draw()).observe(el);charts.push(ch);return ch}
+function bars(el,items,o={}){const mx=Math.max(...items.map(i=>i.v),1e-9);el.innerHTML=items.map(i=>`<div class="b" ${i.tip?`title="${esc(i.tip)}"`:''}><span>${esc(i.l)}</span><span class="t"><i style="width:${(i.v/mx*100).toFixed(1)}%;${i.c?'background:'+i.c:''}"></i></span><span class="n">${esc(i.f||fN(i.v))}</span></div>`).join('')}
+function kpis(el,arr){el.innerHTML=arr.map(k=>`<div class="kpi"><div class="v ${k.a?'acc':''}">${esc(k.v)}</div><div class="l">${esc(k.l)}</div></div>`).join('')}
+function legend(el,R,br,fmt,extra){el.innerHTML=R.map((c,i)=>`<div><i style="background:${c}"></i>${i===0?'≤ '+fmt(br[0]):i===R.length-1?'> '+fmt(br[br.length-1]):fmt(br[i-1])+'–'+fmt(br[i])}</div>`).join('')+(extra||'')}
+const hatchLeg=`<div style="flex:0 0 auto;padding-left:8px"><i style="width:28px;background:repeating-linear-gradient(135deg,#a9aea4 0 1.5px,transparent 1.5px 5px)"></i>under 30 alerts</div>`;
+function seg(el,items,cur,cb){el.innerHTML=items.map(([k,l])=>`<button aria-pressed="${k===cur}" data-k="${k}">${esc(l)}</button>`).join('');el.onclick=e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));cb(b.dataset.k)}}
+function sortable(table,cols,rows,o={}){let key=o.key||cols[0].k,dir=o.dir||-1,page=0;const per=o.per||1e9;
+  const draw=()=>{const rs=[...rows].sort((a,b)=>{const x=a[key],y=b[key];return (x>y?1:x<y?-1:0)*dir});const pg=rs.slice(page*per,(page+1)*per);
+    table.innerHTML=`<thead><tr>${cols.map(c=>`<th data-k="${c.k}">${esc(c.l)}${c.k===key?(dir<0?' ↓':' ↑'):''}</th>`).join('')}</tr></thead><tbody>${pg.map((r,i)=>`<tr class="${o.click?'click':''}" data-i="${rows.indexOf(r)}">${cols.map(c=>`<td>${c.h?c.h(r):esc(c.f?c.f(r[c.k],r):r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody>`;
+    if(o.pager){const np=Math.ceil(rs.length/per);o.pager.innerHTML=`<button ${page?'':'disabled'} data-p="-1">Previous</button><span>Page ${page+1} of ${np} · ${fN(rs.length)} rows</span><button ${page<np-1?'':'disabled'} data-p="1">Next</button>`;o.pager.onclick=e=>{const b=e.target.closest('button');if(b){page=Math.max(0,Math.min(np-1,page+ +b.dataset.p));draw()}}}};
+  table.onclick=e=>{const th=e.target.closest('th');if(th){const k=th.dataset.k;if(k===key)dir=-dir;else{key=k;dir=-1}page=0;draw();return}const tr=e.target.closest('tr.click');if(tr&&o.click)o.click(rows[+tr.dataset.i])};
+  draw();return {set(r){rows=r;page=0;draw()}}}
+
+/* ================= PAGE 1: OVERVIEW ================= */
+const P={};
+P.overview=async()=>{
+  const meta=D.meta,L0=await hexLevel('L0'),L1=await hexLevel('L1'),zones=await load('zones','zones');
+  const nL1=L1.n.length,sparse=L1.n.filter(v=>v<30).length,recur=L1.rec.filter(v=>v>=meta.days/2).length;
+
+  kpis($('#ov-kpis'),[{v:fN(meta.n),l:'Alerts below 30% signal'},{v:fN(Math.round(meta.totalDurH)),l:'Total hours below 30%'},{v:fD(meta.meanDur),l:'Average duration'},{v:fN(recur),l:'8 km cells affected ≥50% of days',a:1}]);
+  const MODES=[['n','Frequency'],['sd','Total duration'],['eb','Mean duration'],['rec','Recurrence'],['conf','Data confidence']];
+  let smooth=true;
+  const heat=document.createElement('canvas');
+  let mode='n',hoverI=-1,hoverL=null,sel=null;
+  const val=(h,i)=>mode==='n'?h.n[i]:mode==='sd'?h.sd[i]:mode==='eb'?h.eb[i]:mode==='rec'?h.rec[i]/meta.days*100:h.n[i];
+  const brCache={};
+  const breaks=h=>{const k=h.s+mode;if(!brCache[k]){const vs=h.n.map((n,i)=>n>=30?val(h,i):null);brCache[k]=mode==='conf'?[200,1000,5000,20000,100000]:quantBreaks(vs,[.3,.55,.75,.9,.97])}return brCache[k]};
+  const fmtM=v=>mode==='sd'?fK(v/60)+' h':mode==='eb'?fD(v):mode==='rec'?Math.round(v)+'%':fK(v);
+  const map=HexMap($('#ov-map'),{
+    layer:(ctx,m)=>{const L=m.level();const h=D['hex_'+L];if(!h||!h._x){hexLevel(L).then(()=>m.draw());return}
+      const R=mode==='conf'?ramp().reverse():ramp(),br=breaks(h),s=h.s,pad=s*m.k*2;
+      const dots=[];
+      if(smooth){
+        heat.width=m.w;heat.height=m.h;
+        const paint=heat.getContext('2d');
+        for(let i=0;i<h.n.length;i++){
+          const x=h._x[i],y=h._y[i];
+          if(!m.visible(x,y,pad))continue;
+          const pt=m.toS(x,y);
+          if(h.n[i]<30){
+            m.hex(x,y,s*.97);ctx.fillStyle=hatchPat(ctx);ctx.fill();continue;
+          }
+          dots.push(pt);
+          paint.fillStyle=colorOf(val(h,i),br,R);
+          paint.beginPath();paint.arc(...pt,s*m.k*1.06,0,Math.PI*2);paint.fill();
+        }
+        ctx.save();ctx.globalAlpha=.58;
+        ctx.filter='blur('+Math.min(16,s*m.k*.32)+'px)';
+        ctx.drawImage(heat,0,0);ctx.restore();
+        ctx.fillStyle='#17212bb0';
+        for(const pt of dots){ctx.beginPath();ctx.arc(...pt,1.55,0,Math.PI*2);ctx.fill()}
+      }else{
+        ctx.save();ctx.globalAlpha=m===map?1:.63;
+      for(let i=0;i<h.n.length;i++){if(!m.visible(h._x[i],h._y[i],pad))continue;m.hex(h._x[i],h._y[i],s*.97);ctx.fillStyle=h.n[i]<30?hatchPat(ctx):colorOf(val(h,i),br,R);ctx.fill()}
+        ctx.restore();
+      }
+      const show=[...(L==='L1'?meta.priority.slice(0,5):[])];
+      if(L==='L0'||L==='L1')meta.priority.slice(0,5).forEach((p,j)=>{const [x,y]=hexCenter(p.q,p.r,8);if(L==='L1'){m.hex(x,y,8);ctx.strokeStyle=cssv('--mag');ctx.lineWidth=2.5;ctx.stroke()}const q=m.toS(x,y);ctx.fillStyle=cssv('--mag');ctx.beginPath();ctx.arc(q[0],q[1],9,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='800 11px Overpass';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(j+1,q[0],q[1]+.5);ctx.textAlign='left'});
+      if(hoverI>=0&&hoverL===L){m.hex(h._x[hoverI],h._y[hoverI],s);ctx.strokeStyle=cssv('--ink');ctx.lineWidth=2;ctx.stroke()}
+      $('#ov-lab').textContent='Hexagons '+(s>=1?s*2+' km':(s*2*1000)+' m')+' wide · '+(L==='L0'?'zoom in for finer cells':L==='L3'?'finest level':'scroll to zoom');
+      legend($('#ov-leg'),R,br,fmtM,hatchLeg+(smooth?'<span>● Cell centers · smoothed estimates</span>':''))},
+    hover:(m,km,e)=>{const L=m.level(),h=D['hex_'+L];if(!h||!h._idx)return;const i=pick(h,km);if(i!==hoverI||L!==hoverL){hoverI=i;hoverL=L;m.draw()}
+      if(i<0){hideTip();return}const [lo,la]=[h._x[i]/KX,h._y[i]/KY];showTip(`<b>${esc(placeName(lo,la))}</b><br>${fN(h.n[i])} alerts · ${fK(h.sd[i]/60)} h total<br>mean ${fD(h.md[i])} · on ${h.rec[i]} of ${meta.days} days${h.n[i]<30?'<br><i>Too few alerts to judge</i>':''}`,e.clientX,e.clientY)},
+    click:(m,km)=>{const L=m.level(),h=D['hex_'+L];if(!h||!h._idx)return;const i=pick(h,km);if(i>=0)cellPanel(h,i,L)}});
+  P.ovMap=map;
+  connectStreetMap(map,KX,KY,hideTip);
+  $('#country').onclick=()=>map.home();
+  $('#heat-toggle').onclick=e=>{
+    smooth=!smooth;e.currentTarget.setAttribute('aria-pressed',smooth);map.draw();
+  };
+  seg($('#ov-mode'),MODES,mode,k=>{mode=k;map.draw();note()});
+  const note=()=>{$('#ov-note').textContent={n:'Busier routes can generate more alerts.',sd:'Total minutes below 30% signal.',eb:'Small samples are adjusted toward the national mean.',rec:'Share of observed days with alerts.',conf:'Hatching indicates fewer than 30 alerts.'}[mode]};note();
+  function cellPanel(h,i,L){const lo=h._x[i]/KX,la=h._y[i]/KY;const hp=h.hp?h.hp[i]:null;const cls=[h.loc[i],h.sh[i],h.pm[i],h.gps[i]/10,h.inc[i]];
+    $('#ov-cell').innerHTML=`<h3>${esc(placeName(lo,la))}</h3><p>${(h.s*2)} km cell · ${la.toFixed(3)}°N, ${lo.toFixed(3)}°E</p>
+    <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="kpi"><div class="v">${fN(h.n[i])}</div><div class="l">alerts</div></div><div class="kpi"><div class="v">${fK(h.sd[i]/60)} h</div><div class="l">total outage</div></div><div class="kpi"><div class="v">${fD(h.eb[i])}</div><div class="l">smoothed mean duration</div></div><div class="kpi"><div class="v">${Math.round(h.rec[i]/meta.days*100)}%</div><div class="l">of days affected</div></div></div>
+    <div class="small mute">Conditions</div><div class="stack">${cls.map((v,k)=>v>0?`<i title="${CLS[k].n} ${Math.round(v)}%" style="flex:${v};background:var(${CLS[k].c})"></i>`:'').join('')}</div>
+    <div class="small">${cls.map((v,k)=>`<span style="color:var(${CLS[k].c})">■</span> ${CLS[k].n} ${Math.round(v)}%`).join(' · ')}</div>
+    <p class="small" style="margin-top:8px">${fN(h.per[i])} stationary outages lasted 10 min or more${h.n[i]<30?'. <b>Under 30 alerts: treat every figure here as indicative only.</b>':'.'}</p>
+    ${hp?'<div class="small mute">Alerts by hour of day</div><div class="chart short" id="ov-hp" style="height:110px"></div>':''}`;
+    if(hp){const R=ramp();LineChart($('#ov-hp'),{x0:0,x1:23,xtype:'num',zoom:false,xf:v=>v+'h',tx:v=>v+':00–'+(v+1)+':00',get:()=>({series:[{name:'Alerts',color:R[4],bars:1,pts:hp.map((v,k)=>[k,v])}]})})}}
+  // priority list
+  $('#ov-pri').innerHTML=meta.priority.slice(0,5).map((p,i)=>`<li data-i="${i}"><span class="k">${i+1}</span><div><b>${esc(p.name)}</b><span>${fN(Math.round(p.sdH))} h · ${fN(p.n)} alerts · ${p.rec} days</span></div></li>`).join('');
+  $('#ov-pri').onclick=e=>{const li=e.target.closest('li');if(!li)return;const p=meta.priority[+li.dataset.i];map.flyTo(p.lon,p.lat,1.4);const i=L1._idx.get(p.q+','+p.r);if(i!=null)cellPanel(L1,i,'L1')};
+
+  // zones table
+  const zr=zones.map((z,i)=>({i,name:z.name,n:z.n,sdH:z.sdH,md:z.md,rec:z.rec,loc:z.n?z.cls[0]/z.n*100:0})).filter(z=>z.n>0);
+  sortable($('#ov-zones'),[{k:'name',l:'Zone'},{k:'n',l:'Alerts',f:fN},{k:'sdH',l:'Outage h',f:fK},{k:'md',l:'Mean',f:fD},{k:'rec',l:'Days hit',f:fN},{k:'loc',l:'Localized',f:v=>Math.round(v)+'%'}],zr,{key:'n',per:12,pager:null,click:r=>map.flyTo(zones[r.i].lon,zones[r.i].lat,1.2)});
+  // sparse panel
+  const thin=zones.filter(z=>z.n>0).map(z=>({l:z.name,v:z.n,f:fN(z.n)+' · '+z.rec+' d'})).sort((a,b)=>a.v-b.v).slice(0,10);
+  $('#ov-sparse').innerHTML=`<p class="small">${fN(sparse)} of ${fN(nL1)} observed 8-km cells have fewer than 30 alerts. The ten zones with the fewest alerts (count · days observed):</p>`;const dv=document.createElement('div');$('#ov-sparse').appendChild(dv);bars(dv,thin.map(t=>({...t,c:'var(--c5)'})));
+};
+
+/* ================= PAGE 2: TEMPORAL ================= */
+P.temporal=async()=>{
+  const meta=D.meta,T=await load('temporal','history'),zones=await load('zones','zones'),A=await load('anomalies','anomalies');
+  const obs=new Uint8Array(397);meta.obsDays.forEach(d=>obs[d]=1);
+  const NB=397*144;let zone=-1,metric='n';
+  $('#tm-zone').innerHTML='<option value="-1">All Algeria</option>'+zones.map((z,i)=>[z.n,i]).filter(a=>a[0]>0).sort((a,b)=>b[0]-a[0]).map(([n,i])=>`<option value="${i}">${esc(zones[i].name)}</option>`).join('');
+  // pre-aggregate hourly and daily
+  const hN=new Float64Array(397*24),hD=new Float64Array(397*24),dN=new Float64Array(397),dD=new Float64Array(397);
+  for(let i=0;i<NB;i++){hN[i/6|0]+=T.n[i];hD[i/6|0]+=T.d[i];dN[i/144|0]+=T.n[i];dD[i/144|0]+=T.d[i]}
+  const color=()=>cssv('--brown');
+  function series(x0,x1){const span=x1-x0;let res,pts=[];
+    if(zone>=0){res='day';const z=zones[zone],arr=metric==='n'?z.day:z.dayDur;for(let d=0;d<397;d++){const t=T0+d*DAY;pts.push([t,obs[d]?(metric==='n'?arr[d]:arr[d]/60):null])}}
+    else if(span>20*DAY){res='day';for(let d=0;d<397;d++)pts.push([T0+d*DAY,obs[d]?(metric==='n'?dN[d]:dD[d]/60):null])}
+    else if(span>2.5*DAY){res='hour';const a=Math.max(0,Math.floor((x0-T0)/36e5)-2),b=Math.min(397*24,Math.ceil((x1-T0)/36e5)+2);for(let i=a;i<b;i++)pts.push([T0+i*36e5,obs[i/24|0]?(metric==='n'?hN[i]:hD[i]/60):null])}
+    else{res='10min';const a=Math.max(0,Math.floor((x0-T0)/6e5)-2),b=Math.min(NB,Math.ceil((x1-T0)/6e5)+2);for(let i=a;i<b;i++)pts.push([T0+i*6e5,obs[i/144|0]?(metric==='n'?T.n[i]:T.d[i]/60):null])}
+    $('#tm-res').textContent='Showing '+(res==='day'?'daily totals':res==='hour'?'hourly totals':'10-minute bins')+(zone>=0?' (zone view is daily)':'');
+    return {res,series:[{name:metric==='n'?'Alerts':'Outage hours',color:color(),width:res==='day'?2:1.5,pts}]}}
+  const gaps=[];let g0=null;for(let d=0;d<397;d++){if(!obs[d]&&g0==null)g0=d;if(obs[d]&&g0!=null){gaps.push([T0+g0*DAY,T0+d*DAY,d-g0>20?'No data':'']);g0=null}}
+  const spikes=A.hourSpikes.map(s=>[T0+s.h*36e5,s]);
+  const tl=LineChart($('#tm-tl'),{x0:T0,x1:T0+397*DAY,brush:true,minSpan:36e5,bands:gaps,get:series,tf:v=>metric==='n'?fN(v):f1(v),
+    overview:()=>{const pts=[];for(let d=0;d<397;d++)pts.push([T0+d*DAY,obs[d]?(zone>=0?zones[zone].day[d]:dN[d]):null]);return pts},
+    marks:(a,b)=>zone<0&&metric==='n'&&b-a<=2.5*DAY&&b-a>20*36e5?[]:[] ,
+    onDraw:(ch,cur)=>{if(zone>=0||metric!=='n'||cur.res!=='hour')return;const x=ch.c.getContext('2d');spikes.forEach(([t,s])=>{if(t<ch.v0||t>ch.v1)return;x.fillStyle=cssv('--mag');x.beginPath();x.arc(ch.X(t+18e5),ch.Y(s.n),4.5,0,7);x.fill()})}});
+  $('#tm-tl-note').textContent='Grey bands indicate missing files. Dots mark hourly spikes.';
+  P.tl=tl;
+  $('#tm-zone').onchange=e=>{zone=+e.target.value;tl.draw();hw.draw();calDraw();monDraw();$('#tm-hw-h').textContent='Hour × weekday'+(zone>=0?' · '+zones[zone].name:'')};
+  $('#tm-metric').onchange=e=>{metric=e.target.value;tl.draw();calDraw();monDraw();hw.draw()};
+  // hour x weekday
+  const howAll=new Float64Array(168),howD=new Float64Array(168),dowCount=new Float64Array(7);
+  for(let d=0;d<397;d++){if(!obs[d])continue;const wd=(new Date(T0+d*DAY).getUTCDay()+6)%7;dowCount[wd]++;for(let h=0;h<24;h++){howAll[wd*24+h]+=hN[d*24+h];howD[wd*24+h]+=hD[d*24+h]/60}}
+  const howV=(r,c)=>{if(zone>=0)return metric==='n'?zones[zone].how[r*24+c]/dowCount[r]:null;return (metric==='n'?howAll:howD)[r*24+c]/dowCount[r]};
+  let hwMax=1;
+  const hw=HeatGrid($('#tm-hw'),{rows:7,cols:24,pb:20,val:(r,c)=>howV(r,c),color:v=>{const R=ramp();return R[Math.min(5,Math.floor(v/hwMax*6))]},rl:r=>DOW[r],cl:c=>c%3===0?c+'h':'',
+    tip:(r,c)=>`<b>${DOW[r]} ${c}:00–${c+1}:00</b><br>${metric==='n'?fN(howV(r,c))+' alerts':f1(howV(r,c))+' outage hours'} per day on average`});
+  const hwDraw0=hw.draw;hw.draw=()=>{hwMax=0;for(let r=0;r<7;r++)for(let c=0;c<24;c++){const v=howV(r,c);if(v>hwMax)hwMax=v}hwMax=hwMax*1.0001||1;hwDraw0()};hw.draw();
+  // calendar
+  const calEl=$('#tm-cal');
+  function calDraw(){const vals=[];for(let d=0;d<397;d++)vals.push(obs[d]?(zone>=0?(metric==='n'?zones[zone].day[d]:zones[zone].dayDur[d]/60):(metric==='n'?dN[d]:dD[d]/60)):null);
+    const first=(new Date(T0).getUTCDay()+6)%7,weeks=Math.ceil((397+first)/7);const nz=vals.filter(v=>v!=null).sort((a,b)=>a-b);const br=quantBreaks(nz,[.1,.3,.5,.7,.9]);
+    if(!calEl._g)calEl._g=HeatGrid(calEl,{rows:7,cols:weeks,pl:34,pb:20,val:(r,c)=>{const d=c*7+r-first;return d<0||d>=397?null:calEl._v[d]},color:v=>colorOf(v,calEl._br,ramp()),rl:r=>r%2?'':DOW[r],
+      cl:c=>{const mo=k=>new Date(T0+Math.max(0,k*7-first+6)*DAY).getUTCMonth();return c===0||mo(c)!==mo(c-1)?MON[mo(c)]:''},
+      tip:(r,c)=>{const d=c*7+r-first;return `<b>${dstr(T0+d*DAY)}</b><br>${metric==='n'?fN(calEl._v[d])+' alerts':f1(calEl._v[d])+' outage hours'}`}});
+    calEl._v=vals;calEl._br=br;calEl._g.draw()}
+  calDraw();
+  function monDraw(){const ms=[];for(let mi=0;mi<13;mi++){const y=2023+Math.floor((2+mi)/12),mo=(2+mi)%12;let s=0,c=0;for(let d=0;d<397;d++){const dt=new Date(T0+d*DAY);if(dt.getUTCFullYear()===y&&dt.getUTCMonth()===mo&&obs[d]){s+=zone>=0?(metric==='n'?zones[zone].day[d]:zones[zone].dayDur[d]/60):(metric==='n'?dN[d]:dD[d]/60);c++}}ms.push({l:MON[mo]+' '+y,v:c?s/c:0,f:c?(metric==='n'?fN(s/c):f1(s/c)):'no data',c:c?null:'var(--c5)'})}bars($('#tm-mon'),ms)}
+  monDraw();
+  // compare
+  const hopts=Array.from({length:25},(_,i)=>`<option value="${i}">${String(i).padStart(2,'0')}:00</option>`).join('');['ah0','ah1','bh0','bh1'].forEach(id=>$('#'+id).innerHTML=hopts);
+  const PRE=[['Aug 2023 vs Sep 2023',['2023-08-01','2023-08-31',0,24],['2023-09-01','2023-09-30',0,24]],['Morning (6–12h) vs evening (17–23h)',['2023-03-01','2024-03-31',6,12],['2023-03-01','2024-03-31',17,23]],['Feb 2024 vs Ramadan 2024 (11–31 Mar)',['2024-02-01','2024-02-29',0,24],['2024-03-11','2024-03-31',0,24]],['Summer (Jun–Aug) vs winter (Dec–Feb)',['2023-06-01','2023-08-31',0,24],['2023-12-01','2024-02-29',0,24]],['Mar 2023 vs Mar 2024',['2023-03-01','2023-03-31',0,24],['2024-03-01','2024-03-31',0,24]]];
+  $('#cmp-pre').innerHTML=PRE.map((p,i)=>`<option value="${i}">${esc(p[0])}</option>`).join('');
+  const setP=i=>{const [,a,b]=PRE[i];[['a',a],['b',b]].forEach(([k,v])=>{$('#'+k+'0').value=v[0];$('#'+k+'1').value=v[1];$('#'+k+'h0').value=v[2];$('#'+k+'h1').value=v[3]});cmp()};
+  $('#cmp-pre').onchange=e=>setP(+e.target.value);['a0','a1','ah0','ah1','b0','b1','bh0','bh1'].forEach(id=>$('#'+id).onchange=cmp);
+  function stat(k){const d0=Math.round((Date.parse($('#'+k+'0').value)-T0)/DAY),d1=Math.round((Date.parse($('#'+k+'1').value)-T0)/DAY),h0=+$('#'+k+'h0').value,h1=+$('#'+k+'h1').value;
+    const hp=new Float64Array(24),wp=new Float64Array(7),wc=new Float64Array(7);let n=0,du=0,days=0;
+    for(let d=Math.max(0,d0);d<=Math.min(396,d1);d++){if(!obs[d])continue;days++;const wd=(new Date(T0+d*DAY).getUTCDay()+6)%7;wc[wd]++;for(let h=h0;h<Math.max(h0+1,h1);h++){const v=hN[d*24+h];hp[h]+=v;wp[wd]+=v;n+=v;du+=hD[d*24+h]}}
+    return {days,n,du,perDay:days?n/days:0,mean:n?du*60/n:0,hp:[...hp].map(v=>days?v/days:null),wp:[...wp].map((v,i)=>wc[i]?v/wc[i]:null),h0,h1}}
+  let ch1,ch2;
+  function cmp(){const a=stat('a'),b=stat('b');const dp=(x,y)=>y?((x/y-1)*100>0?'+':'')+Math.round((x/y-1)*100)+'%':'–';
+    kpis($('#cmp-kpis'),[{v:fN(a.perDay)+' → '+fN(b.perDay),l:'alerts per day, A → B ('+dp(b.perDay,a.perDay)+')'},{v:fD(a.mean)+' → '+fD(b.mean),l:'mean duration ('+dp(b.mean,a.mean)+')'},{v:a.days+' / '+b.days,l:'observed days in A / B'},{v:dp(b.du/Math.max(b.days,1),a.du/Math.max(a.days,1)),l:'change in outage minutes per day',a:1}]);
+    const C1=cssv('--c1'),C3=cssv('--c3');
+    if(!ch1){ch1=LineChart($('#cmp-h'),{x0:0,x1:23,xtype:'num',zoom:false,xf:v=>v+'h',tx:v=>v+':00',get:()=>({series:[{name:'A',color:cssv('--c1'),pts:ch1._a.hp.map((v,i)=>[i,v])},{name:'B',color:cssv('--c3'),dash:[6,4],pts:ch1._b.hp.map((v,i)=>[i,v])}]})});
+      ch2=LineChart($('#cmp-w'),{x0:0,x1:6,xtype:'num',zoom:false,xf:v=>DOW[v]||'',tx:v=>DOW[v],get:()=>({series:[{name:'A',color:cssv('--c1'),pts:ch1._a.wp.map((v,i)=>[i,v])},{name:'B',color:cssv('--c3'),dash:[6,4],pts:ch1._b.wp.map((v,i)=>[i,v])}]})})}
+    ch1._a=a;ch1._b=b;ch1.draw();ch2.draw()}
+  setP(0);
+  // headline
+  let pk=0,pkh=0;for(let h=0;h<24;h++){let s=0;for(let r=0;r<7;r++)s+=howAll[r*24+h];if(s>pk){pk=s;pkh=h}}
+  let wk=[0,0];for(let r=0;r<7;r++){let s=0;for(let h=0;h<24;h++)s+=howAll[r*24+h];if(r===4||r===5)wk[1]+=s/2;else wk[0]+=s/5}
+  $('#tm-title').textContent=`Peak alert hour · ${pkh}:00`;
+};
+
+/* ================= PAGE 3: MOBILITY ================= */
+P.mobility=async()=>{
+  const meta=D.meta,M=await load('mobility','segments'),zones=await load('zones','zones');await hexLevel('L1');
+  const N=meta.n,cn=meta.clsN;
+  $('#mb-title').textContent=`${Math.round(meta.clsShare[0]*100)}% of alerts show little displacement`;
+  kpis($('#mb-kpis'),CLS.map((c,k)=>({v:Math.round(meta.clsShare[k]*1000)/10+'%',l:c.n+' · median '+fD(M.medDur[k])})));
+  $('#mb-stack').innerHTML=CLS.map((c,k)=>`<i title="${c.n} ${f1(meta.clsShare[k]*100)}%" style="flex:${meta.clsShare[k]};background:var(${c.c})"></i>`).join('');
+  $('#mb-rules').innerHTML=`<thead><tr><th>Example from the brief</th><th>Min. speed</th><th>Reading</th><th>Rule used</th><th>Alerts</th></tr></thead><tbody>
+  ${[['5 m in 45 min','0.01 km/h','Probably a localized problem',0],['800 m in 40 s','72 km/h','Crossing a poorly covered stretch',1],['15 km in 20 min','45 km/h','Prolonged outage during a journey',2],['150 km in 10 s','54,000 km/h','GPS anomaly',3],['start position empty','–','Cannot be placed as a segment',4]].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td><span style="color:var(${CLS[r[3]].c})">■</span> ${CLS[r[3]].n}: ${r[2]}</td><td class="small">${CLS[r[3]].d}</td><td>${fN(cn[r[3]])}</td></tr>`).join('')}</tbody>`;
+  // map
+  const S=M.seg,ns=S.t.length;let mode='seg',selI=-1,show=new Set([0,1,2,3]);
+  const MODES=[['seg','Segments'],['dead','Persistent dead zones'],['shadow','Shadow corridors'],['ratio','Localized share']];
+  const vf=(h,i)=>mode==='dead'?h.per[i]:mode==='shadow'?h.n[i]*h.sh[i]/100:h.loc[i];
+  const brc={};
+  const map=HexMap($('#mb-map'),{levels:['L0','L1','L2'],
+    layer:(ctx,m)=>{const R=ramp();
+      if(mode!=='seg'){const L=m.level(),h=D['hex_'+L];if(!h||!h._x){hexLevel(L).then(()=>m.draw());return}const k=L+mode;if(!brc[k])brc[k]=quantBreaks(h.n.map((n,i)=>n>=30?vf(h,i):null),[.3,.55,.75,.9,.97]);const br=brc[k];
+        for(let i=0;i<h.n.length;i++){if(!m.visible(h._x[i],h._y[i],40))continue;m.hex(h._x[i],h._y[i],h.s*.97);ctx.fillStyle=h.n[i]<30?hatchPat(ctx):colorOf(vf(h,i),br,R);ctx.fill()}
+        legend($('#mb-leg'),R,br,v=>mode==='ratio'?Math.round(v)+'%':fK(v),hatchLeg);$('#mb-lab').textContent={dead:'Stationary outages of 10 min or more per cell',shadow:'Shadow-zone crossings per cell',ratio:'Share of alerts that are localized'}[mode];return}
+      $('#mb-leg').innerHTML=CLS.slice(0,4).map((c,k)=>`<div style="flex:0 0 auto;padding:0 8px"><span style="color:var(${c.c})">●</span> ${c.n}</div>`).join('');$('#mb-lab').textContent='Start ● to end, stratified sample of '+fN(ns)+' alerts';
+      const col=CLS.map(c=>cssv(c.c));ctx.lineCap='round';
+      for(let i=0;i<ns;i++){const c=S.c[i];if(!show.has(c))continue;const a=m.toS(S.sl[i]*KX,S.sa[i]*KY),b=m.toS(S.el[i]*KX,S.ea[i]*KY);if((a[0]<-50&&b[0]<-50)||(a[0]>m.w+50&&b[0]>m.w+50)||(a[1]<-50&&b[1]<-50)||(a[1]>m.h+50&&b[1]>m.h+50))continue;
+        ctx.strokeStyle=col[c];ctx.globalAlpha=c===3?.3:.75;ctx.lineWidth=i===selI?4:c===3?.9:1.6;ctx.setLineDash(c===3?[4,3]:[]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.setLineDash([]);
+        ctx.fillStyle=col[c];ctx.beginPath();ctx.arc(a[0],a[1],c===0?(2+Math.min(4,S.dur[i]/1200)):2.2,0,7);ctx.fill()}
+      ctx.globalAlpha=1;
+      if(selI>=0){const a=m.toS(S.sl[selI]*KX,S.sa[selI]*KY),b=m.toS(S.el[selI]*KX,S.ea[selI]*KY);ctx.strokeStyle=cssv('--mag');ctx.lineWidth=3;ctx.beginPath();ctx.arc(a[0],a[1],10,0,7);ctx.stroke();ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()}},
+    hover:(m,km,e)=>{if(mode!=='seg'){const h=D['hex_'+m.level()];if(!h||!h._idx)return;const i=pick(h,km);if(i<0){hideTip();return}showTip(`<b>${esc(placeName(h._x[i]/KX,h._y[i]/KY))}</b><br>${fN(h.n[i])} alerts · ${h.loc[i]}% localized · ${h.sh[i]}% crossings · ${h.pm[i]}% prolonged moving<br>${fN(h.per[i])} stationary outages ≥ 10 min`,e.clientX,e.clientY);return}
+      const p=m.toS(km[0],km[1]);let best=-1,bd=100;for(let i=0;i<ns;i++){if(!show.has(S.c[i]))continue;const a=m.toS(S.sl[i]*KX,S.sa[i]*KY);const d=(a[0]-p[0])**2+(a[1]-p[1])**2;if(d<bd){bd=d;best=i}}
+      if(best<0){hideTip();return}showTip(segTip(best),e.clientX,e.clientY)},
+    click:(m,km)=>{}});
+  P.mbMap=map;
+  const interp=i=>{const c=S.c[i],d=S.dist[i],t=S.dur[i];if(t>86400)return 'Over 24 h: likely a stuck session, check the feed';return c===0?(t>=600?'Stationary for '+fD(t)+': check local coverage':'Localized, moved '+fKm(d)):c===1?'Crossed a weak stretch at ~'+fN(S.v[i])+' km/h':c===2?'Signal weak for '+fD(t)+' over '+fKm(d)+' of driving':'Implied '+fN(S.v[i])+' km/h: GPS error'};
+  const segTip=i=>`<b>${esc(CLS[S.c[i]].n)}</b> · ${dstr(S.t[i]*1000)}<br>${fKm(S.dist[i])} in ${fD(S.dur[i])} → min. ${f1(S.v[i])} km/h<br>${esc(interp(i))}<br><span style="opacity:.75">${esc(placeName(S.sl[i],S.sa[i]))}</span>`;
+  seg($('#mb-mode'),MODES,mode,k=>{mode=k;map.draw()});
+  // 2D histogram
+  const opts=['All classes',...CLS.slice(0,4).map(c=>c.n)];$('#mb-hcls').innerHTML=opts.map((o,i)=>`<option value="${i-1}">${esc(o)}</option>`).join('');
+  let hc=-1;const H=M.H,NX=M.nbx,NY=M.nby;const hv=(r,c)=>{const y=NY-1-r;let v=0;if(hc<0)for(let k=0;k<4;k++)v+=H[k][y][c];else v=H[hc][y][c];return v?v:null};
+  let hmax=1;const xl=c=>{for(let k=0;k<=6;k++)if(Math.round(k*NX/6)===c)return ['1 m','10 m','100 m','1 km','10 km','100 km',''][k];return ''};
+  const yl=r=>{const y=NY-1-r;const ticks={0:'1 s',10:'10 s',[Math.round(Math.log10(60)*10)]:'1 min',[Math.round(Math.log10(600)*10)]:'10 min',[Math.round(Math.log10(3600)*10)]:'1 h',[Math.round(Math.log10(36000)*10)]:'10 h'};return ticks[y]||''};
+  const h2=HeatGrid($('#mb-h2'),{rows:NY,cols:NX,pl:48,pb:22,val:hv,color:v=>{const R=ramp();return R[Math.min(5,Math.floor(Math.log10(v)/Math.log10(hmax)*6))]},rl:yl,cl:xl,
+    tip:(r,c)=>{const y=NY-1-r;const d=10**(c*6/NX),t=10**(y*5/NY);return `<b>${fKm(d/1000)}–${fKm(10**((c+1)*6/NX)/1000)} in ${fD(t)}–${fD(10**((y+1)*5/NY))}</b><br>${fN(hv(r,c))} alerts<br>min. speed ≈ ${f1(d/1000/(t/3600))} km/h`}});
+  const h2d=h2.draw;h2.draw=()=>{hmax=1;for(let r=0;r<NY;r++)for(let c=0;c<NX;c++){const v=hv(r,c);if(v>hmax)hmax=v}hmax*=1.001;h2d()};h2.draw();
+  $('#mb-hcls').onchange=e=>{hc=+e.target.value;h2.draw()};
+  // speed bars & duration
+  const spl=['under 1','1–3','3–10','10–30','30–60','60–90','90–130','130–250','over 250'];
+  const tot=spl.map((_,j)=>M.sph[1][j]+M.sph[2][j]+M.sph[0][j]+M.sph[3][j]);
+  bars($('#mb-speed'),spl.map((l,j)=>({l:l+' km/h',v:tot[j],f:fK(tot[j]),c:j<2?cssv('--c1'):j===8?cssv('--c4'):cssv('--c3')})));
+  const de=D.temporal?D.temporal.durEdges:[0,15,30,60,120,300,600,1200,1800,3600,7200];
+  LineChart($('#mb-dur'),{x0:0,x1:de.length-1,xtype:'num',zoom:false,xf:v=>v===Math.round(v)?fD(de[v]):'',tx:v=>fD(de[v])+(v<de.length-1?'–'+fD(de[v+1]):'+'),yf:v=>v+'%',tf:v=>f1(v)+'%',
+    get:()=>({series:CLS.map((c,k)=>{const s=M.durByCls[k].reduce((a,b)=>a+b,0);return {name:c.n,color:cssv(c.c),dash:k===4?[5,4]:[],pts:M.durByCls[k].map((v,j)=>[j,v/s*100])}})})});
+  // table
+  $('#mb-tcls').innerHTML='<option value="-1">All classes</option>'+CLS.slice(0,4).map((c,k)=>`<option value="${k}">${esc(c.n)}</option>`).join('');
+  $('#mb-tzone').innerHTML='<option value="-1">All zones</option>'+zones.map((z,i)=>z.n?`<option value="${i}">${esc(z.name)}</option>`:'').join('');
+  const rows=[];for(let i=0;i<ns;i++)rows.push({i,t:S.t[i],start:S.sa[i].toFixed(4)+', '+S.sl[i].toFixed(4),end:S.ea[i].toFixed(4)+', '+S.el[i].toFixed(4),dist:S.dist[i],dur:S.dur[i],v:S.v[i],c:S.c[i],z:S.z[i]});
+  const tb=sortable($('#mb-table'),[{k:'t',l:'Start',f:v=>dstr(v*1000)+' '+new Date(v*1000).toISOString().slice(11,16)},{k:'start',l:'Start lat, lon'},{k:'end',l:'End lat, lon'},{k:'dist',l:'Distance',f:fKm},{k:'dur',l:'Duration',f:fD},{k:'v',l:'Min. speed',f:v=>f1(v)+' km/h'},{k:'c',l:'Class',h:r=>`<span style="color:var(${CLS[r.c].c})">■</span> ${esc(CLS[r.c].n)}`},{k:'i',l:'Interpretation',h:r=>esc(interp(r.i))}],rows,{key:'dur',per:15,pager:$('#mb-pager'),click:r=>{selI=r.i;map.flyTo((S.sl[r.i]+S.el[r.i])/2,(S.sa[r.i]+S.ea[r.i])/2,Math.max(2,Math.min(40,40/Math.max(.5,r.dist))));$('#mb-map').scrollIntoView({behavior:'smooth',block:'center'})}});
+  const filt=()=>{const c=+$('#mb-tcls').value,z=+$('#mb-tzone').value;tb.set(rows.filter(r=>(c<0||r.c===c)&&(z<0||r.z===z)));show=new Set(c<0?[0,1,2,3]:[c]);map.draw()};
+  $('#mb-tcls').onchange=filt;$('#mb-tzone').onchange=filt;
+};
+
+/* ================= PAGE 4: ANOMALIES ================= */
+P.anomalies=async()=>{
+  const meta=D.meta,A=await load('anomalies','anomalies'),zones=await load('zones','zones');await hexLevel('L1');
+  const dqN=A.dq.reduce((s,d)=>s+d.n,0);
+
+  kpis($('#an-kpis'),[{v:fK(dqN),l:'record-level data problems'},{v:fN(A.nCellSurges),l:'cell-day surges (8-km cells)',a:1},{v:fN(A.nZoneSurges),l:'zone-day surges'},{v:fN(A.hourSpikes.length),l:'national hourly spikes'},{v:fN(A.hourDrops.length),l:'hours with a feed blackout'},{v:'top 1%',l:'Isolation Forest flag threshold'}]);
+  $('#an-dq').innerHTML=A.dq.map((d,j)=>`<div class="card"><div class="v">${fN(d.n)}</div><b>${esc(d.name)}</b> <span class="small mute">${d.share<.001?'<0.1':f1(d.share*100)}% of records</span><p class="small" style="margin:4px 0">${esc(d.expl)}</p>${d.ex.length?`<details><summary class="small">${d.ex.length} examples</summary><div class="scroll"><table class="small"><thead><tr><th>When</th><th>Start</th><th>End</th><th>Dur.</th>${d.flag===8?'<th>Speed</th>':''}</tr></thead><tbody>${d.ex.map(e=>`<tr><td>${dstr(e.t*1000)}</td><td>${e.sa==null?'<i>empty</i>':e.sa+', '+e.sl}</td><td>${e.ea==null?'<i>empty</i>':e.ea+', '+e.el}</td><td>${fD(e.dur)}</td>${d.flag===8?`<td>${fN(e.v)} km/h</td>`:''}</tr>`).join('')}</tbody></table></div></details>`:''}</div>`).join('');
+  // map
+  let mode='ml';const C=A.mlCells;const cells=C.q.map((q,i)=>{const [x,y]=hexCenter(q,C.r[i],8);return {x,y,rate:C.a[i]/C.n[i]*100,n:C.n[i],a:C.a[i]}});
+  const br=quantBreaks(cells.map(c=>c.rate),[.4,.6,.75,.9,.97]);let selS=-1;
+  const map=HexMap($('#an-map'),{fixedLevel:'L1',
+    layer:(ctx,m)=>{const R=ramp();
+      if(mode==='ml'){cells.forEach(c=>{if(!m.visible(c.x,c.y,40))return;m.hex(c.x,c.y,8*.97);ctx.fillStyle=colorOf(c.rate,br,R);ctx.fill()});legend($('#an-leg'),R,br,v=>f1(v)+'%');$('#an-lab').textContent='Share of sampled alerts in the model’s top 1%'}
+      else{$('#an-leg').innerHTML='<div style="flex:0 0 auto"><span style="color:var(--mag)">●</span> surge, size = ratio to baseline</div>';$('#an-lab').textContent='Detected surges ('+A.cellSurges.length+' strongest)'}
+      A.cellSurges.forEach((s,j)=>{if(mode==='ml'&&j>=15)return;const p=m.toS(...hexCenter(s.q,s.r,8));ctx.strokeStyle=cssv('--mag');ctx.lineWidth=j===selS?4:2;ctx.fillStyle=cssv('--mag');ctx.globalAlpha=.25;const rr=4+Math.min(14,Math.log2(s.ratio)*2.2);ctx.beginPath();ctx.arc(p[0],p[1],rr,0,7);ctx.fill();ctx.globalAlpha=1;ctx.stroke()})},
+    hover:(m,km,e)=>{const p=m.toS(km[0],km[1]);let best=-1,bd=200;A.cellSurges.forEach((s,j)=>{if(mode==='ml'&&j>=15)return;const q=m.toS(...hexCenter(s.q,s.r,8));const d=(q[0]-p[0])**2+(q[1]-p[1])**2;if(d<bd){bd=d;best=j}});
+      if(best>=0){showTip(surgeText(A.cellSurges[best]),e.clientX,e.clientY);return}
+      if(mode==='ml'){const [q,r]=hexRound(km[0],km[1],8);const i=C.q.findIndex((qq,k)=>qq===q&&C.r[k]===r);if(i>=0){showTip(`<b>${esc(placeName(cells[i].x/KX,cells[i].y/KY))}</b><br>${cells[i].a} of ${fN(cells[i].n)} sampled alerts flagged (${f1(cells[i].rate)}%)`,e.clientX,e.clientY);return}}hideTip()}});
+  P.anMap=map;
+  seg($('#an-mode'),[['ml','ML anomaly rate'],['surge','Surges']],mode,k=>{mode=k;map.draw()});
+  const surgeText=s=>`<b>${esc(s.name)}</b> · ${dstr(T0+s.day*DAY)}<br>Usually about <b>${f1(s.base)}</b> alerts a day; this day <b>${fN(s.n)}</b> (×${f1(s.ratio)}). Check for a site outage, an event or a reporting fault.`;
+  const box=$('#an-surges');box.innerHTML=A.cellSurges.slice(0,60).map((s,j)=>`<div class="surge" data-j="${j}"><div><b>${esc(s.name)}</b><div class="small">${dstr(T0+s.day*DAY)} · usually ${f1(s.base)}/day, recorded <b>${fN(s.n)}</b> <span class="chip" style="color:var(--mag)">×${f1(s.ratio)}</span></div></div><canvas width="240" height="80"></canvas></div>`).join('');
+  box.querySelectorAll('.surge').forEach(el=>{const s=A.cellSurges[+el.dataset.j],cv=el.querySelector('canvas'),x=cv.getContext('2d');const mx=Math.max(...s.series,1);x.strokeStyle=cssv('--mute');x.lineWidth=2;x.beginPath();s.series.forEach((v,i)=>{const px=i/(s.series.length-1)*236+2,py=76-v/mx*70;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();const k=s.sdays.indexOf(s.day);if(k>=0){x.fillStyle=cssv('--mag');x.beginPath();x.arc(k/(s.series.length-1)*236+2,76-s.n/mx*70,6,0,7);x.fill()}
+    el.onclick=()=>{selS=+el.dataset.j;map.flyTo(s.lon,s.lat,2.2)}});
+  // hours table
+  const hrows=[...A.hourSpikes.slice(0,12).map(h=>({...h,k:'Spike'})),...A.hourDrops.slice(0,12).map(h=>({...h,k:'Feed blackout'}))];
+  sortable($('#an-hours'),[{k:'k',l:'Type',h:r=>`<span class="chip" style="color:${r.k==='Spike'?'var(--mag)':'var(--mute)'}">${r.k}</span>`},{k:'h',l:'Hour',f:v=>fmtT(T0+v*36e5,'hour')},{k:'n',l:'Alerts',f:fN},{k:'exp',l:'Usual',f:fN},{k:'ratio',l:'Ratio',f:v=>'×'+(v<.1?v.toFixed(2):f1(v))}],hrows,{key:'ratio'});
+  // ML
+  $('#an-ml-p').textContent=`Trained on ${fN(300000)} alerts and applied to a random sample of ${fN(A.mlSample)}. Features: ${A.mlFeatures.join(', ')}. Alerts above ${A.mlThr.toFixed(3)} (top 1%) are flagged.`;
+  const sh=A.scoreHist;LineChart($('#an-hist'),{x0:sh[1][0],x1:sh[1][sh[1].length-1],xtype:'num',zoom:false,xf:v=>v.toFixed(2),tx:v=>'score '+v.toFixed(3),bands:[[A.mlThr,sh[1][sh[1].length-1],'flagged']],
+    get:()=>({series:[{name:'Alerts',color:cssv('--brown'),bars:(sh[1][1]-sh[1][0]),pts:sh[0].map((v,i)=>[(sh[1][i]+sh[1][i+1])/2,v])}]})});
+  const zr=A.mlRateZone.map((v,i)=>({l:zones[i].name,v,n:zones[i].n})).filter(z=>z.n>20000).sort((a,b)=>b.v-a.v).slice(0,8);
+  const zb=document.createElement('div');$('#an-zone').before(Object.assign(document.createElement('p'),{className:'small mute',textContent:'Zones with the highest flagged share (zones with over 20k alerts):'}));bars($('#an-zone'),zr.map(z=>({l:z.l,v:z.v,f:f1(z.v)+'%',c:cssv('--mag')})));
+  const mrows=A.ml.map(e=>({...e}));
+  sortable($('#an-ml'),[{k:'score',l:'Score',f:v=>v.toFixed(3)},{k:'t',l:'When',f:v=>dstr(v*1000)},{k:'sa',l:'Start',f:(v,r)=>v==null?'–':r.sa+', '+r.sl},{k:'ea',l:'End',f:(v,r)=>r.ea+', '+r.el},{k:'dur',l:'Duration',f:fD},{k:'dist',l:'Moved',f:fKm},{k:'why',l:'Why it stands out'}],mrows,{key:'score',per:12,pager:$('#an-pager'),click:r=>{if(r.sa!=null)map.flyTo(r.sl,r.sa,3)}});
+};
+
+/* ================= PAGE 5: PREDICTION ================= */
+P.prediction=async()=>{
+  const meta=D.meta,PR=await load('predict','forecast model'),zones=await load('zones','zones'),L0=await hexLevel('L0');
+  const Cc=PR.cells,m=Cc.q.length,G=PR.grid,GD=PR.gridD;
+  const cx=Cc.q.map((q,i)=>hexCenter(q,Cc.r[i],PR.s));
+  Cc.name=Cc.lon.map((lo,i)=>{const la=Cc.lat[i];let b=null,bd=1e9;CITIES.forEach(c=>{const d=Math.hypot((lo-c[2])*KX,(la-c[1])*KY);if(d<bd){bd=d;b=c}});return bd<40?b[0]+' area':placeName(lo,la)});
+  const modeled=new Set(Cc.q.map((q,i)=>q+','+Cc.r[i]));
+  $('#pr-dow').innerHTML=DOW.map((d,i)=>`<option value="${i}">${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i]}</option>`).join('');
+  $('#pr-mon').innerHTML='<option value="-1">Any month (average)</option>'+MON.map((mm,i)=>`<option value="${i}">${['January','February','March','April','May','June','July','August','September','October','November','December'][i]}${PR.observedMonths.includes(i+1)?'':' (no history)'}</option>`).join('');
+  $('#pr-hour').innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
+  const zs=[...new Set(Cc.zone)].sort((a,b)=>zones[a].name.localeCompare(zones[b].name));
+  $('#pr-zone').innerHTML='<option value="-1">All Algeria</option>'+zs.map(z=>`<option value="${z}">${esc(zones[z].name)}</option>`).join('');
+  const st={dow:0,mon:-1,hour:0,zone:-1,ram:false,date:null};
+  const tomorrow=()=>Date.parse(new Intl.DateTimeFormat('sv-SE',{timeZone:'Africa/Algiers'}).format(new Date()))+DAY;
+  let start=tomorrow(),metric=0,week=[];
+  const hh=h=>String(h).padStart(2,'0');
+  const obsM=PR.observedMonths.map(x=>x-1);
+  const inRam=ms=>PR.ramadan.some(([a,b])=>ms>=Date.parse(a)&&ms<=Date.parse(b)+DAY-1);
+  function pred(c,dow,h,mon,ram){const ms=mon<0?obsM:[mon];let n=0,d=0;ms.forEach(mm=>{const k=((c*12+mm)*7+dow)*24+h;n+=G[k]/10;d+=GD[k]});n/=ms.length;d/=ms.length;if(ram){n*=PR.ramMul[h];d*=PR.ramMulD[h]}return [n,d]}
+  const inZone=c=>st.zone<0||Cc.zone[c]===st.zone;
+  const rel=w=>w<.15?['High','var(--good)']:w<.3?['Medium','var(--brown)']:['Low','var(--c4)'];
+  function profile(dow,mon,ram){
+    return Array.from({length:24},(_,h)=>{
+      let n=0,d=0;
+      for(let c=0;c<m;c++)if(inZone(c)){
+        const p=pred(c,dow,h,mon,ram);
+        n+=p[0];d+=p[1];
+      }
+      return [n,d];
+    });
+  }
+  function buildWeek(){
+    week=[];
+    for(let i=0;i<7;i++){
+      const ms=start+i*DAY,date=new Date(ms),dow=(date.getUTCDay()+6)%7;
+      profile(dow,date.getUTCMonth(),inRam(ms)).forEach(([n,d],h)=>{
+        week.push({ms,dow,h,values:[n,d/60]});
+      });
+    }
+    $('#week-range').textContent=dstr(start)+' – '+dstr(start+6*DAY)+' · Algeria time · '+(st.zone<0?'All Algeria':zones[st.zone].name)
+      +(week.some(w=>!obsM.includes(new Date(w.ms).getUTCMonth()))?' · October and November estimates are extrapolated.':'');
+    renderWeek();
+  }
+  const describe=w=>DOW[w.dow]+' '+dstr(w.ms)+' · '+hh(w.h)+':00–'+hh(w.h+1)+':00 · '+f1(w.values[0])+' alerts · '+f1(w.values[1])+' cumulative outage hours';
+  function renderWeek(){
+    seg($('#week-metric'),[[0,'Alerts'],[1,'Outage hours']],metric,k=>{metric=+k;renderWeek();highlight()});
+    const values=week.map(w=>w.values[metric]),lo=Math.min(...values),hi=Math.max(...values);
+    const colors=ramp();
+    let html='<b>Hour</b>'+Array.from({length:24},(_,h)=>'<span>'+hh(h)+'</span>').join('');
+    week.forEach((w,i)=>{
+      if(!w.h)html+='<b>'+DOW[w.dow]+' '+dstr(w.ms).slice(0,-5)+'</b>';
+      const v=values[i],level=Math.min(5,Math.floor(6*(v-lo)/(hi-lo||1)));
+      const label=describe(w);
+      html+='<button data-slot="'+i+'" aria-label="'+label+'" title="'+label+'" style="background:'+colors[level]+';color:'+(level===5?'white':'#071b26')+'">'+(v>=1000?(v/1000).toFixed(1)+'k':v.toFixed(v<10?1:0))+'</button>';
+    });
+    $('#week-grid').innerHTML=html;
+  }
+  const slot=()=>st.date===null?-1:((st.date-start)/DAY)*24+st.hour;
+  function highlight(){
+    const i=slot();
+    $$('#week-grid button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+    $('#week-detail').textContent=week[i]?describe(week[i]):'Showing a custom forecast below.';
+    if(!timer)$('#pr-play').textContent=week[i]?'▶ Play 7 days':'▶ Play 24 h';
+  }
+  function selectSlot(i){
+    const w=week[i];
+    if(st.date!==w.ms){
+      $('#pr-date').value=new Date(w.ms).toISOString().slice(0,10);
+      fromDate();br=null;
+    }
+    $('#pr-hour').value=st.hour=w.h;
+    update();
+  }
+  $('#week-grid').onclick=e=>{
+    if(e.target.matches('button')){P.stopPlay();selectSlot(+e.target.dataset.slot)}
+  };
+  let cur=[];
+  function compute(){cur=[];for(let c=0;c<m;c++){const [n,d]=pred(c,st.dow,st.hour,st.mon,st.ram);cur.push({c,n,d})}}
+  const brk=()=>{const all=[];for(let c=0;c<m;c++)for(let h=6;h<21;h++)all.push(pred(c,st.dow,h,st.mon,false)[0]);return quantBreaks(all.filter(v=>v>.1),[.3,.55,.75,.9,.97])};let br=null;
+  const map=HexMap($('#pr-map'),{fixedLevel:'L0',
+    layer:(ctx,mm)=>{const R=ramp();const s=PR.s;
+      for(let i=0;i<L0.n.length;i++){if(modeled.has(L0.q[i]+','+L0.r[i]))continue;if(!mm.visible(L0._x[i],L0._y[i],60))continue;mm.hex(L0._x[i],L0._y[i],s*.97);ctx.fillStyle=hatchPat(ctx);ctx.fill()}
+      const top=new Set(cur.filter(o=>inZone(o.c)).sort((a,b)=>b.n-a.n).slice(0,10).map(o=>o.c));
+      cur.forEach(o=>{const [x,y]=cx[o.c];if(!mm.visible(x,y,60))return;mm.hex(x,y,s*.97);ctx.globalAlpha=inZone(o.c)?1:.25;ctx.fillStyle=colorOf(o.n,br,R);ctx.fill();ctx.globalAlpha=1});
+      cur.forEach(o=>{if(!top.has(o.c))return;const [x,y]=cx[o.c];mm.hex(x,y,s*.97);ctx.strokeStyle=cssv('--mag');ctx.lineWidth=2.5;ctx.stroke()});
+      legend($('#pr-leg'),R,br,v=>v<10?(+v.toPrecision(2)).toString():fN(v),`<div style="flex:0 0 auto;padding-left:8px"><i style="width:28px;background:repeating-linear-gradient(135deg,#a9aea4 0 1.5px,transparent 1.5px 5px)"></i>too little history</div><div style="flex:0 0 auto;padding-left:8px"><i style="width:28px;border:2.5px solid var(--mag);background:none"></i>top 10</div>`);
+      $('#pr-lab').textContent='Predicted alerts per zone · '+String(st.hour).padStart(2,'0')+':00–'+String(st.hour+1).padStart(2,'0')+':00'},
+    hover:(mm,km,e)=>{const [q,r]=hexRound(km[0],km[1],PR.s);const c=Cc.q.findIndex((qq,k)=>qq===q&&Cc.r[k]===r);if(c<0){hideTip();return}const o=cur[c];const [rl]=rel(Cc.wape[c]);
+      showTip(`<b>${esc(Cc.name[c])}</b><br>${f1(o.n)} alerts expected, ${fN(o.d)} outage min<br>Reliability: ${rl} (backtest error ${Math.round(Cc.wape[c]*100)}%)`,e.clientX,e.clientY)}});
+  P.prMap=map;
+  let c24,c24d;
+  function update(){compute();if(!br)br=brk();
+    const zc=cur.filter(o=>inZone(o.c));const totN=zc.reduce((s,o)=>s+o.n,0),totD=zc.reduce((s,o)=>s+o.d,0);
+    highlight();
+    const prof=profile(st.dow,st.mon,st.ram);
+    const crit=prof.map((p,h)=>[p[0],h]).sort((a,b)=>b[0]-a[0]).slice(0,3).map(a=>a[1]+':00');
+    const unseen=st.mon>=0&&!obsM.includes(st.mon);
+    const zw=zc.reduce((s,o)=>s+Cc.wape[o.c]*o.n,0)/Math.max(totN,1e-9);const [rl]=rel(zw);
+    kpis($('#pr-kpis'),[{v:fN(totN),l:'alerts expected in this hour'+(st.zone>=0?' · '+zones[st.zone].name:'')},{v:f1(totD/60)+' h',l:'cumulative outage expected'},{v:crit.join(' · '),l:'most critical hours that day',a:1},{v:rl+(unseen?' (extrapolated)':''),l:'reliability · backtest error '+Math.round(zw*100)+'% per zone-day'}]);
+    const dn=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][st.dow];
+    $('#pr-ctx').textContent=(st.date?'Forecast for '+dstr(st.date)+' ('+dn+')':'Typical '+dn)+(st.date?'':st.mon>=0?' in '+MON[st.mon]:', averaged over observed months')+'.'+(st.ram?' Ramadan adjustment applied (approximate dates).':'')+(unseen?' No October or November data exists: this month is extrapolated from the seasonal curve.':'')+(st.date&&st.date>Date.UTC(2024,3,1)?' The model assumes 2023–24 patterns still hold.':'');
+    $('#pr-title').textContent=`Predicted peak${st.zone>=0?' in '+zones[st.zone].name:''} · ${crit[0]}`;
+    // list
+    const top=zc.sort((a,b)=>b.n-a.n).slice(0,15);
+    $('#pr-list').innerHTML=top.map((o,j)=>{const [rl,rc]=rel(Cc.wape[o.c]);const typ=Cc.drate[o.c]/Math.max(Cc.rate[o.c],1e-6),md=o.d/Math.max(o.n,1e-6);const surge=md>typ*1.25&&o.n>2;
+      return `<div class="surge" data-c="${o.c}" style="grid-template-columns:28px minmax(0,1fr)"><span class="k" style="font-weight:800;color:var(--mag);font-size:20px">${j+1}</span><div><b>${esc(Cc.name[o.c])}</b><div class="small">${f1(o.n)} alerts · ${fN(o.d)} outage min · ${f1(md)} min each <span class="chip" style="color:${rc}">${rl}</span>${surge?' <span class="chip" style="color:var(--mag)">duration surge</span>':''}</div></div></div>`}).join('');
+    $('#pr-list').querySelectorAll('.surge').forEach(el=>el.onclick=()=>{const c=+el.dataset.c;map.flyTo(Cc.lon[c],Cc.lat[c],1.2)});
+    if(!c24){c24=LineChart($('#pr-24'),{x0:0,x1:23,xtype:'num',zoom:false,xf:v=>v+'h',tx:v=>v+':00–'+(v+1)+':00',get:()=>({series:[{name:'Alerts',color:cssv('--brown'),bars:1,pts:c24._p.map((p,h)=>[h,p[0]])}]}),onDraw:(ch)=>{const x=ch.c.getContext('2d');x.strokeStyle=cssv('--mag');x.lineWidth=2;const xx=ch.X(st.hour);x.strokeRect(xx-ch.pw/48,ch.Y(c24._p[st.hour][0])-3,ch.pw/24,ch.Y(0)-ch.Y(c24._p[st.hour][0])+3)}});
+      c24d=LineChart($('#pr-24d'),{x0:0,x1:23,xtype:'num',zoom:false,xf:v=>v+'h',tx:v=>v+':00–'+(v+1)+':00',tf:f1,get:()=>({series:[{name:'Outage hours',color:cssv('--c1'),bars:1,pts:c24._p.map((p,h)=>[h,p[1]/60])}]})})}
+    c24._p=prof;c24.draw();c24d.draw();map.draw()}
+  const fromDate=()=>{const v=$('#pr-date').value;if(!v){st.date=null;st.ram=false;return}const ms=Date.parse(v);st.date=ms;const d=new Date(ms);st.dow=(d.getUTCDay()+6)%7;st.mon=d.getUTCMonth();st.ram=inRam(ms);$('#pr-dow').value=st.dow;$('#pr-mon').value=st.mon};
+  $('#pr-date').onchange=()=>{fromDate();br=null;update()};
+  $('#pr-dow').onchange=e=>{st.dow=+e.target.value;$('#pr-date').value='';st.date=null;st.ram=false;br=null;update()};
+  $('#pr-mon').onchange=e=>{st.mon=+e.target.value;$('#pr-date').value='';st.date=null;st.ram=false;br=null;update()};
+  $('#pr-hour').onchange=e=>{st.hour=+e.target.value;update()};
+  $('#pr-zone').onchange=e=>{st.zone=+e.target.value;buildWeek();if(st.zone>=0){const cs=[...Array(m).keys()].filter(c=>Cc.zone[c]===st.zone);const lo=cs.map(c=>Cc.lon[c]),la=cs.map(c=>Cc.lat[c]);map.flyTo((Math.min(...lo)+Math.max(...lo))/2,(Math.min(...la)+Math.max(...la))/2,1.1)}else map.home();update()};
+  let timer=null;
+  P.stopPlay=()=>{
+    clearInterval(timer);timer=null;
+    $('#pr-play').setAttribute('aria-pressed','false');highlight();
+  };
+  $('#pr-play').onclick=e=>{
+    if(timer)return P.stopPlay();
+    e.target.textContent='❚❚ Pause';e.target.setAttribute('aria-pressed','true');
+    timer=setInterval(()=>{
+      if(week[slot()])selectSlot((slot()+1)%168);
+      else{$('#pr-hour').value=st.hour=(st.hour+1)%24;update()}
+    },900);
+  };
+  $('#p-prediction').addEventListener('change',()=>{if(timer)P.stopPlay()},true);
+  buildWeek();selectSlot(0);
+  setInterval(()=>{
+    const next=tomorrow();
+    if(next===start)return;
+    const follow=!!week[slot()];
+    start=next;buildWeek();
+    if(follow)selectSlot(0);else highlight();
+  },60000);
+  // reliability
+  const M=PR.metrics;
+  kpis($('#pr-mkpis'),[{v:Math.round(M.national.model.wape*100)+'%',l:'error on national hourly totals (baseline '+Math.round(M.national.baseline.wape*100)+'%)',a:1},{v:Math.round(M.cellDay.model.wape*100)+'%',l:'error per zone-day (baseline '+Math.round(M.cellDay.baseline.wape*100)+'%)'},{v:M.cellDay.model.r2.toFixed(3),l:'R² per zone-day'},{v:Math.round(M.hotspotP10.model*100)+'%',l:'of the actual top-10 zones each hour were in the predicted top 10'},{v:Math.round(M.durCellDay.model.wape*100)+'%',l:'error on outage minutes per zone-day'}]);
+  const bt=PR.backtest,bd0=Date.parse(bt.dates[0]);const bx=i=>bd0+0;const days=bt.dates.map(d=>Date.parse(d));const tpts=k=>bt[k].map((v,i)=>[days[i/24|0]+(i%24)*36e5,v]);
+  const ta=tpts('actual'),tp=tpts('pred'),tb=tpts('base');
+  LineChart($('#pr-bt'),{x0:ta[0][0],x1:ta[ta.length-1][0],brush:true,minSpan:6*36e5,get:(a,b)=>({res:'hour',series:[{name:'Actual',color:cssv('--ink'),width:1.5,pts:ta},{name:'Model',color:cssv('--mag'),width:1.8,pts:tp},{name:'Naive baseline',color:cssv('--mute'),dash:[4,4],width:1.2,pts:tb}]}),overview:()=>ta}).set(ta[0][0],ta[0][0]+14*DAY);
+  const rowsM=[['Zone × hour','cellHour'],['Zone × day','cellDay'],['National × hour','national']];
+  $('#pr-met').innerHTML=`<thead><tr><th>Level</th><th>Model MAE</th><th>Baseline MAE</th><th>Model error</th><th>Baseline error</th><th>Model R²</th></tr></thead><tbody>${rowsM.map(([l,k])=>`<tr><td>${l}</td><td>${f1(M[k].model.mae)}</td><td>${f1(M[k].baseline.mae)}</td><td><b>${Math.round(M[k].model.wape*100)}%</b></td><td>${Math.round(M[k].baseline.wape*100)}%</td><td>${M[k].model.r2.toFixed(3)}</td></tr>`).join('')}<tr><td>Outage minutes, zone × day</td><td>${fN(M.durCellDay.model.mae)}</td><td>–</td><td><b>${Math.round(M.durCellDay.model.wape*100)}%</b></td><td>–</td><td>${M.durCellDay.model.r2.toFixed(3)}</td></tr></tbody>`;
+  $('#pr-met').insertAdjacentHTML('afterend','<p class="small mute">Error = total absolute error ÷ total actual (WAPE). Test period: '+PR.testStart+' to 2024-03-30, '+fN(PR.backtest.actual.length)+' hours.</p>');
+  const cal=M.calib,cmx=Math.max(...cal.map(c=>Math.max(c[0],c[1])));
+  LineChart($('#pr-cal'),{x0:0,x1:cmx*1.05,xtype:'num',zoom:false,ymax:cmx,xf:v=>fK(v),tx:v=>'predicted '+fN(v)+' per zone-day',get:()=>({series:[{name:'Actual average',color:cssv('--mag'),dots:1,pts:cal.map(c=>[c[0],c[1]])},{name:'Perfect calibration',color:cssv('--mute'),dash:[4,4],width:1,pts:[[0,0],[cmx*1.05,cmx*1.05]]}]})});
+  bars($('#pr-imp'),M.importance.slice(0,9).map(([l,v])=>({l,v:Math.max(v,0),f:v.toFixed(2),c:cssv('--brown')})));
+  LineChart($('#pr-ram'),{x0:0,x1:23,xtype:'num',zoom:false,xf:v=>v+'h',tx:v=>v+':00',tf:v=>'×'+v.toFixed(2),yf:v=>'×'+v,get:()=>({series:[{name:'Alerts',color:cssv('--mag'),pts:PR.ramMul.map((v,h)=>[h,v])},{name:'Outage minutes',color:cssv('--c1'),dash:[5,4],pts:PR.ramMulD.map((v,h)=>[h,v])},{name:'Normal day',color:cssv('--mute'),width:1,pts:[[0,1],[23,1]]}]})});
+};
+
+/* ---------- routing ---------- */
+const PAGES=['overview','temporal','mobility','anomalies','prediction'];const done={};
+async function route(){const id=PAGES.includes(location.hash.slice(1))?location.hash.slice(1):'overview';
+  $$('section.page').forEach(s=>s.classList.toggle('on',s.id==='p-'+id));  $$('#nav a').forEach(a=>{if(a.getAttribute('href')==='#'+id)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  const cur=$('#nav a[href="#'+id+'"]');$('#crumb').textContent=cur?cur.querySelector('span').textContent:'';document.body.classList.remove('open');$('#menu').setAttribute('aria-expanded','false');scrollTo(0,0);
+  if(id!=='prediction'&&P.stopPlay)P.stopPlay();
+  if(!done[id]){done[id]=1;try{await P[id]()}catch(e){console.error(e);$('#status').textContent='Error: '+e.message}}
+  charts.forEach(c=>c.el.offsetParent&&c.draw());[P.ovMap,P.mbMap,P.anMap,P.prMap].forEach(m=>m&&m.draw())}
+addEventListener('hashchange',route);
+$('#menu').onclick=()=>{const o=document.body.classList.toggle('open');$('#menu').setAttribute('aria-expanded',o)};$('#scrim').onclick=()=>{document.body.classList.remove('open');$('#menu').setAttribute('aria-expanded','false')};
+addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open')});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{resetCss();charts.forEach(c=>c.el.offsetParent&&c.draw());[P.ovMap,P.mbMap,P.anMap,P.prMap].forEach(m=>m&&m.draw())});
+new MutationObserver(()=>{resetCss();hatch=hatchDark=null;charts.forEach(c=>c.el.offsetParent&&c.draw());[P.ovMap,P.mbMap,P.anMap,P.prMap].forEach(m=>m&&m.draw())}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+(async()=>{const meta=await load('meta','summary');KX=meta.KX;KY=meta.KY;CITIES=meta.cities;LEVELS=meta.levels;await route()})();
+}
+</script>
+</body>
+</html>
